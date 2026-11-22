@@ -1,6 +1,8 @@
+require('dotenv').config();
+
 const app = require('./app');
 const sequelize = require('./config/database');
-require('dotenv').config();
+
 
 // 1. Import Semua Model
 const Anggota = require('./models/Anggota');
@@ -8,12 +10,6 @@ const Prestasi = require('./models/Prestasi');
 const StrukturOrganisasi = require('./models/StrukturOrganisasi');
 const PendaftaranKegiatan = require('./models/PendaftaranKegiatan'); // ✅ Tambahkan ini
 const Kegiatan = require('./models/Kegiatan');
-// 2. DEFINISIKAN RELASI DI SINI
-// =========================================
-
-// // ============================================
-// RELASI MODEL (PASTIKAN ALIAS UNIK!)
-// ============================================
 
 // 1. StrukturOrganisasi ↔ Anggota
 StrukturOrganisasi.belongsTo(Anggota, { foreignKey: 'id_anggota', as: 'anggotaStruktur' });

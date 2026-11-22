@@ -1,0 +1,110 @@
+<%
+  /* Isi form kegiatan, dipakai bersama oleh tambah.ejs dan edit.ejs.
+     Variabel: k (data kegiatan atau null), persyaratan (daftar, opsional). */
+  var _k = (typeof k !== 'undefined' && k) ? k : {};
+  var _tipe = _k.tipe || 'internal';
+  var _syarat = (typeof persyaratan !== 'undefined' && persyaratan) ? persyaratan.map(function(p){ return p.nama; }).join('\n') : '';
+%>
+<h6 class="text-success fw-bold mb-3">1. Informasi kegiatan</h6>
+
+<div class="mb-3">
+  <label class="form-label fw-bold">Tipe kegiatan</label>
+  <div class="d-flex flex-wrap gap-3">
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="tipe" id="tipe_kejuaraan" value="kejuaraan" <%= _tipe === 'kejuaraan' ? 'checked' : '' %> required>
+      <label class="form-check-label" for="tipe_kejuaraan"><strong>Kejuaraan</strong> <span class="text-muted small">(anggota mengisi kategori pertandingan)</span></label>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="tipe" id="tipe_internal" value="internal" <%= _tipe === 'internal' ? 'checked' : '' %>>
+      <label class="form-check-label" for="tipe_internal"><strong>Acara internal</strong> <span class="text-muted small">(anggota cukup klik daftar)</span></label>
+    </div>
+  </div>
+</div>
+
+<div class="mb-3">
+  <label class="form-label fw-bold">Nama kegiatan</label>
+  <input type="text" name="nama_kegiatan" class="form-control" maxlength="150" value="<%= _k.nama_kegiatan || '' %>" placeholder="Contoh: Kejuaraan Taekwondo Antar Universitas 2026" required>
+</div>
+
+<div class="mb-3" id="jenisGroup">
+  <label class="form-label fw-bold">Jenis acara internal</label>
+  <select name="jenis" id="jenisSelect" class="form-select">
+    <% ['Latihan Rutin', 'Seminar', 'Sosial', 'Internal'].forEach(function(j) { %>
+      <option value="<%= j %>" <%= _k.jenis === j ? 'selected' : '' %>><%= j === 'Seminar' ? 'Seminar / Workshop' : (j === 'Sosial' ? 'Kegiatan Sosial' : (j === 'Internal' ? 'Rapat Internal' : j)) %></option>
+    <% }) %>
+  </select>
+</div>
+
+<div class="row">
+  <div class="col-md-6 mb-3">
+    <label class="form-label fw-bold">Tanggal pelaksanaan</label>
+    <input type="date" name="tanggal" class="form-control" value="<%= _k.tanggal || '' %>" required>
+    <div class="form-text">Pendaftaran otomatis ditutup setelah tanggal ini lewat.</div>
+  </div>
+  <div class="col-md-6 mb-3">
+    <label class="form-label fw-bold">Tempat pelaksanaan</label>
+    <input type="text" name="lokasi" class="form-control" maxlength="100" value="<%= _k.lokasi || '' %>" placeholder="Contoh: GOR Bulungan, Jakarta Selatan" required>
+  </div>
+</div>
+
+<div class="mb-3">
+  <label class="form-label fw-bold">Deskripsi kegiatan</label>
+  <textarea name="deskripsi" class="form-control" rows="5" minlength="20" maxlength="10000" placeholder="Jelaskan kegiatannya: acara apa, siapa yang boleh ikut, hal penting yang perlu disiapkan..." required><%= _k.deskripsi || '' %></textarea>
+  <div class="form-text">Wajib diisi (minimal 20 karakter) agar anggota paham kegiatannya.</div>
+</div>
+
+<div class="row">
+  <div class="col-md-6 mb-3">
+    <label class="form-label fw-bold">Foto / poster kegiatan</label>
+    <input type="file" name="foto" class="form-control" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
+    <div class="form-text">JPG atau PNG, maksimal 5MB. Opsional.<%= _k.foto ? ' Mengunggah foto baru akan mengganti yang lama.' : '' %></div>
+  </div>
+  <div class="col-md-6 mb-3">
+    <label class="form-label fw-bold">Dokumen informasi (publik)</label>
+    <input type="file" name="file_penjelasan" class="form-control" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx">
+    <div class="form-text">Bisa diunduh siapa saja (mis. surat edaran). Maksimal 10MB. Opsional.<%= _k.file_penjelasan ? ' Mengunggah file baru akan mengganti yang lama.' : '' %></div>
+  </div>
+</div>
+
+<hr class="my-4">
+<h6 class="text-success fw-bold mb-3">2. Pendaftaran</h6>
+
+<div class="mb-3 form-check">
+  <input type="checkbox" name="ada_pendaftaran" class="form-check-input" id="ada_pendaftaran" <%= _k.ada_pendaftaran ? 'checked' : '' %>>
+  <label class="form-check-label" for="ada_pendaftaran">Buka pendaftaran untuk kegiatan ini</label>
+  <div class="form-text">Hanya anggota yang sudah punya akun yang bisa mendaftar. Nama, NIM, fakultas, dan jurusan diambil otomatis dari data anggota.</div>
+</div>
+
+<div class="mb-3">
+  <label class="form-label fw-bold">Link grup WhatsApp <span class="fw-normal text-muted">(opsional)</span></label>
+  <input type="url" name="link_wa" class="form-control" maxlength="500" value="<%= _k.link_wa || '' %>" placeholder="https://chat.whatsapp.com/xxxxxxxxxxxx">
+  <div class="form-text">Link ini baru muncul untuk anggota <strong>setelah</strong> mereka mendaftar.</div>
+</div>
+
+<div class="mb-3">
+  <label class="form-label fw-bold">Persyaratan yang harus dikumpulkan <span class="fw-normal text-muted">(opsional)</span></label>
+  <textarea name="persyaratan" class="form-control" rows="5" placeholder="Satu persyaratan per baris, contoh:&#10;Foto KTP&#10;Foto KTM&#10;Surat izin orang tua&#10;Bukti pembayaran"><%= _syarat %></textarea>
+  <div class="form-text">Maksimal 15 baris. Anggota mengumpulkan tiap persyaratan lewat website (Tahap 2), dan statusnya terlihat di dashboard admin.
+    <% if (_k.id_kegiatan) { %><strong>Menghapus satu baris akan menghapus berkas yang sudah dikumpulkan untuk persyaratan itu.</strong><% } %></div>
+</div>
+
+<div class="mb-3">
+  <label class="form-label fw-bold">File persyaratan untuk diunduh anggota <span class="fw-normal text-muted">(opsional)</span></label>
+  <input type="file" name="lampiran" class="form-control" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx">
+  <div class="form-text">Mis. template surat, formulir, panduan. Bisa lebih dari satu (maksimal 10 file, 10MB per file). Hanya bisa diunduh anggota yang <strong>sudah mendaftar</strong>.</div>
+</div>
+
+<script>
+  (function () {
+    var radios = document.querySelectorAll('input[name="tipe"]');
+    var group = document.getElementById('jenisGroup');
+    var select = document.getElementById('jenisSelect');
+    function sync() {
+      var kejuaraan = document.getElementById('tipe_kejuaraan').checked;
+      group.style.display = kejuaraan ? 'none' : '';
+      select.disabled = kejuaraan;
+    }
+    for (var i = 0; i < radios.length; i++) radios[i].addEventListener('change', sync);
+    sync();
+  })();
+</script>

@@ -16,17 +16,18 @@
   <div class="container">
     <h3 class="mb-4">🏆 Tambah Prestasi Baru</h3>
     
-    <% if (typeof error_msg !== 'undefined' && error_msg) { %>
-      <div class="alert alert-danger"><%= error_msg %></div>
+    <% if (typeof error_msg !== 'undefined' && error_msg && error_msg.length > 0) { %>
+      <div class="alert alert-danger"><%= Array.isArray(error_msg) ? error_msg[0] : error_msg %></div>
     <% } %>
     
     <div class="card shadow-sm">
       <div class="card-body">
-        <form action="/prestasi/admin/tambah" method="POST" enctype="multipart/form-data">
+        <!-- Form upload: token CSRF diletakkan di alamat action -->
+        <form action="/prestasi/admin/tambah?_csrf=<%= csrfToken %>" method="POST" enctype="multipart/form-data">
           
           <div class="mb-3">
             <label class="form-label fw-bold">Nama Kejuaraan</label>
-            <input type="text" name="nama_kejuaraan" class="form-control" 
+            <input type="text" name="nama_kejuaraan" class="form-control" maxlength="150"
                    placeholder="Contoh: Kejuaraan Daerah DKI Jakarta" required>
           </div>
 
@@ -63,7 +64,7 @@
               <label class="form-label fw-bold">Tahun</label>
               <input type="number" name="tahun" class="form-control" 
                      value="<%= new Date().getFullYear() %>" 
-                     min="2020" max="2030" required>
+                     min="2000" max="<%= new Date().getFullYear() + 1 %>" required>
             </div>
           </div>
         
@@ -77,6 +78,7 @@
               <option value="Harapan 1">Harapan 1</option>
               <option value="Harapan 2">Harapan 2</option>
               <option value="Harapan 3">Harapan 3</option>
+              <option value="Finalis">Finalis</option>
             </select>
           </div>
         
@@ -88,8 +90,14 @@
         
           <div class="mb-3">
             <label class="form-label fw-bold">Foto Juara</label>
-            <input type="file" name="foto" class="form-control" accept="image/*">
+            <input type="file" name="foto" class="form-control" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
             <small class="text-muted">Upload foto saat memegang medali/piala (JPG/PNG - Max 5MB)</small>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-bold">Sertifikat <span class="text-muted fw-normal">(opsional)</span></label>
+            <input type="file" name="sertifikat" class="form-control" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf">
+            <small class="text-muted">JPG, PNG, atau PDF - Max 10MB. Hanya bisa dilihat admin dan anggota yang login.</small>
           </div>
         
           <div class="d-flex gap-2 mt-4">

@@ -49,19 +49,19 @@
       </div>
       
       <!-- Flash Messages -->
-      <% if (typeof error_msg !== 'undefined' && error_msg) { %>
-        <div class="alert alert-danger alert-dismissible fade show" role="alert">
-          <i class="bi bi-exclamation-triangle me-2"></i><%= error_msg %>
-          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-        </div>
-      <% } %>
-      
-      <% if (typeof success_msg !== 'undefined' && success_msg) { %>
-        <div class="alert alert-success alert-dismissible fade show" role="alert">
-          <i class="bi bi-check-circle me-2"></i><%= success_msg %>
-          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-        </div>
-      <% } %>
+<% if (typeof error_msg !== 'undefined' && error_msg && error_msg.length > 0) { %>
+  <div class="alert alert-danger alert-dismissible fade show" role="alert">
+    <i class="bi bi-exclamation-triangle me-2"></i><%= Array.isArray(error_msg) ? error_msg[0] : error_msg %>
+    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+  </div>
+<% } %>
+
+<% if (typeof success_msg !== 'undefined' && success_msg && success_msg.length > 0) { %>
+  <div class="alert alert-success alert-dismissible fade show" role="alert">
+    <i class="bi bi-check-circle me-2"></i><%= Array.isArray(success_msg) ? success_msg[0] : success_msg %>
+    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+  </div>
+<% } %>
       
       <!-- Info Box -->
       <div class="alert alert-info small mb-4">
@@ -70,12 +70,13 @@
       </div>
 
       <!-- Form Submit -->
-      <form action="/prestasi/submit" method="POST" enctype="multipart/form-data">
+      <!-- Form upload: token CSRF diletakkan di alamat action -->
+      <form action="/prestasi/submit?_csrf=<%= csrfToken %>" method="POST" enctype="multipart/form-data">
         
         <!-- Nama Kejuaraan -->
         <div class="mb-3">
           <label class="form-label">Nama Kejuaraan / Turnamen</label>
-          <input type="text" name="nama_kejuaraan" class="form-control" 
+          <input type="text" name="nama_kejuaraan" class="form-control" maxlength="150"
                  placeholder="Contoh: Kejuaraan Daerah DKI Jakarta 2024" required>
         </div>
 
@@ -96,7 +97,7 @@
             <label class="form-label">Tahun</label>
             <input type="number" name="tahun" class="form-control" 
                    value="<%= new Date().getFullYear() %>" 
-                   min="2020" max="2030" required>
+                   min="2000" max="<%= new Date().getFullYear() + 1 %>" required>
           </div>
         </div>
 
@@ -118,7 +119,7 @@
         <!-- Deskripsi -->
         <div class="mb-3">
           <label class="form-label">Deskripsi Pencapaian (Opsional)</label>
-          <textarea name="deskripsi" class="form-control" rows="3" 
+          <textarea name="deskripsi" class="form-control" rows="3" maxlength="2000" 
                     placeholder="Ceritakan sedikit tentang pencapaian ini..."></textarea>
           <small class="text-muted">Contoh: "Berhasil mengalahkan 10 peserta dari berbagai universitas"</small>
         </div>
@@ -126,7 +127,7 @@
         <!-- Upload Foto -->
         <div class="mb-4">
           <label class="form-label">Foto Bukti 📸</label>
-          <input type="file" name="foto" class="form-control" accept="image/*" required>
+          <input type="file" name="foto" class="form-control" accept=".jpg,.jpeg,.png,image/jpeg,image/png" required>
           <small class="text-muted">
             <i class="bi bi-info-circle"></i> Format: JPG/PNG, Maksimal 5MB. 
             Foto harus menunjukkan Anda memegang medali/piala.
@@ -137,6 +138,17 @@
             <small class="text-success fw-bold">✓ Foto dipilih:</small>
             <img id="previewImg" src="#" alt="Preview" class="img-fluid rounded mt-1" style="max-height: 150px;">
           </div>
+        </div>
+
+        <!-- Upload Sertifikat (opsional) -->
+        <div class="mb-4">
+          <label class="form-label">Sertifikat Kejuaraan <span class="text-muted fw-normal">(Opsional)</span> 📜</label>
+          <input type="file" name="sertifikat" class="form-control" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf">
+          <small class="text-muted">
+            <i class="bi bi-info-circle"></i> Format: JPG, PNG, atau PDF, maksimal 10MB.
+            Sertifikat dapat dilihat oleh anggota lain yang sudah login, jadi tutupi data yang tidak ingin dibagikan
+            (misalnya nomor identitas) sebelum mengunggah.
+          </small>
         </div>
 
         <!-- Tombol Aksi -->

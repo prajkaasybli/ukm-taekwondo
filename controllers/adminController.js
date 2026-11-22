@@ -5,105 +5,144 @@ const Pendaftaran = require('../models/Pendaftaran');
 const JadwalLatihan = require('../models/JadwalLatihan');
 const Prestasi = require('../models/Prestasi');
 const bcrypt = require('bcryptjs');
+const { startSession, endSession } = require('../middleware/auth');
 
-// GET /admin/login
-exports.getLogin = (req, res) => {
-  // Jika sudah login, langsung ke dashboard
-  if (req.session && req.session.adminLoggedIn) {
-    return res.redirect('/admin/dashboard');
+// Cost bcrypt untuk hash palsu. Samakan dengan cost password admin Anda (umumnya 10)
+// supaya waktu respons "username tidak ada" sama dengan "password salah".
+const DUMMY_HASH = bcrypt.hashSync('password-palsu-untuk-menyamakan-waktu', 10);
+
+// Pastikan input berupa teks (mencegah kiriman berbentuk objek/array)
+const str = (v) => (typeof v === 'string' ? v : '');
+
+// ------------------------------------------------------------
+// Pembatas percobaan login PER AKUN (melengkapi pembatas per IP di app.js).
+// 10 kali gagal untuk username yang sama -> dikunci 15 menit, dari IP mana pun.
+// Dihitung berdasarkan teks username yang diketik (ada atau tidak di database),
+// jadi tidak membocorkan username mana yang benar-benar ada.
+// Catatan: disimpan di memori; reset saat server restart.
+// ------------------------------------------------------------
+const LOCK_MAX_FAILS = 10;
+const LOCK_WINDOW_MS = 15 * 60 * 1000;
+const failedLogins = new Map(); // username huruf kecil -> { count, resetAt }
+
+function isLocked(key) {
+  const e = failedLogins.get(key);
+  if (!e) return false;
+  if (Date.now() > e.resetAt) {
+    failedLogins.delete(key);
+    return false;
   }
-  res.render('admin/login', { title: 'Login Admin', user: req.session });
+  return e.count >= LOCK_MAX_FAILS;
+}
+
+function recordFail(key) {
+  const now = Date.now();
+  if (failedLogins.size > 1000) {
+    for (const [k, v] of failedLogins) if (now > v.resetAt) failedLogins.delete(k);
+  }
+  const e = failedLogins.get(key);
+  if (!e || now > e.resetAt) failedLogins.set(key, { count: 1, resetAt: now + LOCK_WINDOW_MS });
+  else e.count += 1;
+}
+
+// Jalankan promise dengan batas waktu; timer dibersihkan setelah selesai
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Query timeout (${ms / 1000} detik)`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+// GET /admin/login  (redirect jika sudah login ditangani checkNotAuth di route)
+exports.getLogin = (req, res) => {
+  // `user` tidak perlu dikirim: sudah tersedia otomatis di semua view dari app.js
+  res.render('admin/login', { title: 'Login Admin' });
 };
 
-// POST /admin/login
+// POST /admin/login  (dibatasi 20 percobaan / 15 menit per IP di app.js)
 exports.postLogin = async (req, res) => {
   try {
-    const { username, password } = req.body;
-    
-    const admin = await Admin.findOne({ where: { username } });
-    
-    if (!admin) {
+    const username = str(req.body.username).trim();
+    const password = str(req.body.password);
+    const key = username.toLowerCase().slice(0, 100);
+
+    if (isLocked(key)) {
+      req.flash('error_msg', '❌ Terlalu banyak percobaan gagal. Silakan coba lagi dalam 15 menit.');
+      return res.redirect('/admin/login');
+    }
+
+    const inputValid = username.length > 0 && username.length <= 100 && password.length > 0 && password.length <= 128;
+    const admin = inputValid ? await Admin.findOne({ where: { username } }) : null;
+
+    // bcrypt SELALU dijalankan (hash palsu bila username tidak ada) agar waktu respons seragam
+    const hash = admin && admin.password ? admin.password : DUMMY_HASH;
+    const isMatch = await bcrypt.compare(password, hash);
+
+    if (!inputValid || !admin || !isMatch) {
+      recordFail(key);
+      console.warn(`[LOGIN-ADMIN] Gagal dari IP ${req.ip}`);
+      // Satu pesan untuk semua kegagalan
       req.flash('error_msg', '❌ Username atau password salah');
       return res.redirect('/admin/login');
     }
-    
-    const isMatch = await bcrypt.compare(password, admin.password);
-    
-    if (!isMatch) {
-      req.flash('error_msg', '❌ Username atau password salah');
-      return res.redirect('/admin/login');
-    }
-    
-    // ✅ SET SESSION
-    req.session.adminLoggedIn = true;
-    req.session.adminId = admin.id_admin;
-    req.session.adminUsername = admin.username;
-    
-    // ✅ SIMPAN SESSION SEBELUM REDIRECT (PENTING!)
-    req.session.save((err) => {
-      if (err) {
-        console.error('Session save error:', err);
-        req.flash('error_msg', '❌ Gagal menyimpan session');
-        return res.redirect('/admin/login');
-      }
-      
-      req.flash('success_msg', '✅ Login berhasil!');
-      return res.redirect('/admin/dashboard');
+
+    failedLogins.delete(key);
+
+    // Buat ID sesi baru saat login (mencegah session fixation) dan simpan sebelum redirect
+    await startSession(req, {
+      adminLoggedIn: true,
+      adminId: admin.id_admin,
+      adminUsername: admin.username,
     });
-    
+
+    console.log(`[LOGIN-ADMIN] Berhasil: ${admin.username} dari IP ${req.ip}`);
+    req.flash('success_msg', '✅ Login berhasil!');
+    return res.redirect('/admin/dashboard');
   } catch (error) {
     console.error('Login error:', error);
     req.flash('error_msg', '❌ Terjadi kesalahan server');
-    res.redirect('/admin/login');
+    return res.redirect('/admin/login');
   }
 };
 
-// GET /admin/dashboard - VERSI TEST (TANPA QUERY)
+// GET /admin/dashboard
 exports.getDashboard = async (req, res) => {
   try {
-    console.log('🔍 [DB] Mulai fetch data dashboard...');
-    
-    // ⏱️ Timeout manual agar tidak freeze selamanya
-    const timeout = new Promise((_, reject) => 
-      setTimeout(() => reject(new Error('⏱️ Query timeout (10 detik)')), 10000)
-    );
+    const [jumlahAnggota, jumlahKegiatan, jumlahPendaftaran, jumlahJadwal, jumlahPrestasi] =
+      await withTimeout(
+        Promise.all([
+          Anggota.count(),
+          Kegiatan.count(),
+          Pendaftaran.count({ where: { status: 'Pending' } }),
+          JadwalLatihan.count(),
+          Prestasi.count(),
+        ]),
+        10000
+      );
 
-    const query = Promise.all([
-      Anggota.count(),
-      Kegiatan.count(),
-      Pendaftaran.count({ where: { status: 'Pending' } }),
-      JadwalLatihan.count(),
-      Prestasi.count()
-    ]);
-
-    const [jumlahAnggota, jumlahKegiatan, jumlahPendaftaran, jumlahJadwal, jumlahPrestasi] = 
-      await Promise.race([query, timeout]);
-
-    console.log('✅ [DB] Data dashboard berhasil diambil');
-    
     res.render('admin/dashboard', {
       title: 'Dashboard Admin',
       jumlahAnggota, jumlahKegiatan, jumlahPendaftaran,
       jumlahJadwal, jumlahPrestasi,
-      user: req.session
     });
   } catch (error) {
-    console.error('❌ [DB] Dashboard error:', error.message);
-    // Fallback: render tanpa angka agar admin tetap bisa akses
+    console.error('[DB] Dashboard error:', error.message);
+    // Fallback: render tanpa angka agar admin tetap bisa mengakses dashboard
     res.render('admin/dashboard', {
       title: 'Dashboard Admin',
-      jumlahAnggota: '-', jumlahKegiatan: '-', 
+      jumlahAnggota: '-', jumlahKegiatan: '-',
       jumlahPendaftaran: '-', jumlahJadwal: '-', jumlahPrestasi: '-',
-      user: req.session
     });
   }
 };
 
-// GET /admin/logout
-exports.logout = (req, res) => {
-  req.session.destroy((err) => {
-    if (err) console.error('Logout error:', err);
-    res.clearCookie('connect.sid'); // ✅ Clear cookie session
-    res.redirect('/admin/login');   // ✅ Redirect ke login, bukan home
-  });
+// Logout (GET dan POST memakai fungsi yang sama, lihat adminRoutes.js)
+exports.logout = async (req, res) => {
+  try {
+    await endSession(req, res); // hapus sesi di server + cookie "taveja.sid" di browser
+  } catch (err) {
+    console.error('Logout error:', err);
+  }
+  res.redirect('/admin/login');
 };

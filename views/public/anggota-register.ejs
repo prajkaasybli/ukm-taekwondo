@@ -37,11 +37,19 @@
       <strong>Catatan:</strong> Gunakan NIM yang sudah terdaftar di database anggota UKM.
     </div>
 
-    <% if (typeof error_msg !== 'undefined' && error_msg) { %>
-      <div class="alert alert-danger"><%= error_msg %></div>
+    <%
+      // Pesan flash selalu berupa array (kosong pun dianggap "ada"), jadi cek panjangnya.
+      var pesanError = '';
+      if (typeof error_msg !== 'undefined' && error_msg) {
+        pesanError = Array.isArray(error_msg) ? (error_msg.length > 0 ? error_msg[0] : '') : String(error_msg);
+      }
+    %>
+    <% if (pesanError) { %>
+      <div class="alert alert-danger" role="alert"><%= pesanError %></div>
     <% } %>
 
     <form action="/anggota/register" method="POST">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <div class="mb-3">
         <label class="form-label fw-bold">NIM</label>
         <input type="text" name="nim" class="form-control" placeholder="Contoh: 1234567890" required>
@@ -53,13 +61,25 @@
       </div>
 
       <div class="mb-3">
-        <label class="form-label fw-bold">Password</label>
-        <input type="password" name="password" class="form-control" placeholder="Minimal 6 karakter" minlength="6" required>
+        <label class="form-label fw-bold" for="password">Password</label>
+        <div class="input-group">
+          <input type="password" id="password" name="password" class="form-control" placeholder="Minimal 6 karakter" minlength="6" autocomplete="new-password" required>
+          <button type="button" class="btn btn-outline-secondary" data-toggle-password="password"
+                  aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan / sembunyikan password">
+            <i class="bi bi-eye"></i>
+          </button>
+        </div>
       </div>
 
       <div class="mb-3">
-        <label class="form-label fw-bold">Konfirmasi Password</label>
-        <input type="password" name="confirmPassword" class="form-control" placeholder="Ulangi password" required>
+        <label class="form-label fw-bold" for="confirmPassword">Konfirmasi Password</label>
+        <div class="input-group">
+          <input type="password" id="confirmPassword" name="confirmPassword" class="form-control" placeholder="Ulangi password" autocomplete="new-password" required>
+          <button type="button" class="btn btn-outline-secondary" data-toggle-password="confirmPassword"
+                  aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan / sembunyikan password">
+            <i class="bi bi-eye"></i>
+          </button>
+        </div>
       </div>
 
       <button type="submit" class="btn btn-success w-100 py-2 fw-bold">
@@ -82,5 +102,21 @@
       </a>
     </div>
   </div>
+
+  <!-- Tombol lihat/sembunyikan password -->
+  <script>
+    document.querySelectorAll('[data-toggle-password]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var input = document.getElementById(btn.getAttribute('data-toggle-password'));
+        if (!input) return;
+        var tampil = input.type === 'password';
+        input.type = tampil ? 'text' : 'password';
+        btn.setAttribute('aria-pressed', tampil ? 'true' : 'false');
+        btn.setAttribute('aria-label', tampil ? 'Sembunyikan password' : 'Tampilkan password');
+        btn.querySelector('i').className = tampil ? 'bi bi-eye-slash' : 'bi bi-eye';
+        input.focus();
+      });
+    });
+  </script>
 </body>
 </html>

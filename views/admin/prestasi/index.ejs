@@ -91,6 +91,7 @@
                   <th>Juara</th>
                   <th>Tahun</th>
                   <th>Status</th>
+                  <th>Sertifikat</th>
                   <th class="text-center">Aksi</th>
                 </tr>
               </thead>
@@ -114,17 +115,29 @@
                             '⏳ Pending' %>
                       </span>
                     </td>
+                    <td>
+                      <% if (p.sertifikat) { %>
+                        <a href="/prestasi/sertifikat/<%= p.id_prestasi %>" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success">
+                          <i class="bi bi-patch-check"></i> Lihat
+                        </a>
+                      <% } else { %>
+                        <span class="text-muted">-</span>
+                      <% } %>
+                    </td>
                     <td class="text-center">
-                      <div class="btn-group" role="group">
+                      <div class="d-flex gap-1 justify-content-center">
                         <a href="/prestasi/admin/edit/<%= p.id_prestasi %>" 
                            class="btn btn-sm btn-warning">
                           <i class="bi bi-pencil"></i> Edit
                         </a>
-                        <a href="/prestasi/admin/hapus/<%= p.id_prestasi %>" 
-                           class="btn btn-sm btn-danger"
-                           onclick="return confirm('Yakin ingin menghapus prestasi ini?')">
-                          <i class="bi bi-trash"></i> Hapus
-                        </a>
+                        <!-- Hapus: form POST + ?_method=DELETE + token CSRF (bukan link GET) -->
+                        <form action="/prestasi/admin/hapus/<%= p.id_prestasi %>?_method=DELETE" method="POST" class="d-inline"
+                              onsubmit="return confirm('Yakin ingin menghapus prestasi ini? Foto dan sertifikatnya ikut terhapus.')">
+                          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                          <button type="submit" class="btn btn-sm btn-danger">
+                            <i class="bi bi-trash"></i> Hapus
+                          </button>
+                        </form>
                       </div>
                     </td>
                   </tr>

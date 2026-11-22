@@ -20,6 +20,11 @@ const Anggota = sequelize.define('Anggota', {
     type: DataTypes.STRING(50),
     allowNull: false
   },
+  // Singkatan fakultas (FEB, FH, FT, FIK, FIKES, FISIP, FK). Daftar lengkap: utils/kategori.js
+  fakultas: {
+    type: DataTypes.STRING(20),
+    allowNull: true
+  },
   angkatan: {
     type: DataTypes.STRING(10),
     allowNull: false

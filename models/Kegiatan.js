@@ -27,6 +27,17 @@ const Kegiatan = sequelize.define('Kegiatan', {
     type: DataTypes.TEXT,
     allowNull: true
   },
+  // 'kejuaraan' (form kategori pertandingan) atau 'internal' (cukup klik daftar)
+  tipe: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'internal'
+  },
+  // Link grup WhatsApp khusus kegiatan (muncul setelah anggota mendaftar)
+  link_wa: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
   // ✅ TAMBAHKAN KOLOM-KOLOM INI:
   foto: {
     type: DataTypes.STRING(255),

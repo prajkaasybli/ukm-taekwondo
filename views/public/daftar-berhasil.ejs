@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pendaftaran Terkirim - TAVEJA</title>
+
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+
+  <style>
+    body {
+      background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+      min-height: 100vh;
+    }
+    .success-card {
+      background: white;
+      border-radius: 15px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+      padding: 36px 30px;
+      max-width: 520px;
+      margin: 0 auto;
+    }
+    .group-box {
+      background: #f1f8f4;
+      border: 1px solid #cfe5d8;
+      border-radius: 12px;
+      padding: 20px;
+      margin-top: 24px;
+      text-align: left;
+    }
+  </style>
+</head>
+<body>
+
+  <%- include('../partials/navbar') %>
+
+  <div class="container py-5">
+    <div class="success-card text-center">
+
+      <i class="bi bi-check-circle-fill text-success display-3"></i>
+      <h3 class="fw-bold mt-3">Pendaftaran terkirim</h3>
+      <p class="text-muted mb-0">
+        Terima kasih, <strong><%= nama %></strong>. Pengurus akan memeriksa data Anda dan menghubungi Anda lewat nomor HP yang didaftarkan.
+      </p>
+
+      <% if (typeof linkGrup !== 'undefined' && linkGrup) { %>
+        <div class="group-box">
+          <h5 class="fw-bold mb-1">Gabung grup UKM</h5>
+          <p class="text-muted small mb-3">Masuk ke grup untuk berkomunikasi dengan pengurus dan anggota.</p>
+          <a href="<%= linkGrup %>" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-lg w-100">
+            <i class="bi bi-people-fill me-2"></i>Gabung grup UKM
+          </a>
+          <small class="text-muted d-block mt-2">Link ini khusus untuk pendaftar. Jangan dibagikan ke orang lain.</small>
+        </div>
+      <% } %>
+
+      <a href="/" class="btn btn-link text-decoration-none mt-4">
+        <i class="bi bi-arrow-left me-1"></i>Kembali ke beranda
+      </a>
+
+    </div>
+  </div>
+
+  <%- include('../partials/footer') %>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

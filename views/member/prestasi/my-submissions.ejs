@@ -2,8 +2,10 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Riwayat Submit - Member</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
 </head>
 <body>
   <nav class="navbar navbar-dark bg-success mb-4">
@@ -15,7 +17,14 @@
 
   <div class="container">
     <h3 class="mb-4">📋 Riwayat Submit Prestasi</h3>
-    
+
+    <% if (typeof success_msg !== 'undefined' && success_msg && success_msg.length > 0) { %>
+      <div class="alert alert-success" role="alert"><%= Array.isArray(success_msg) ? success_msg[0] : success_msg %></div>
+    <% } %>
+    <% if (typeof error_msg !== 'undefined' && error_msg && error_msg.length > 0) { %>
+      <div class="alert alert-danger" role="alert"><%= Array.isArray(error_msg) ? error_msg[0] : error_msg %></div>
+    <% } %>
+
     <% if (typeof submissions !== 'undefined' && submissions.length > 0) { %>
       <div class="list-group">
         <% submissions.forEach(function(p) { %>
@@ -23,6 +32,13 @@
             <div>
               <h6 class="mb-1"><%= p.nama_kejuaraan %></h6>
               <small class="text-muted"><%= p.juara %> | <%= p.tingkat %> (<%= p.tahun %>)</small>
+              <% if (p.sertifikat) { %>
+                <div class="mt-1">
+                  <a href="/prestasi/sertifikat/<%= p.id_prestasi %>" target="_blank" rel="noopener" class="small text-decoration-none">
+                    <i class="bi bi-patch-check me-1"></i>Lihat sertifikat
+                  </a>
+                </div>
+              <% } %>
             </div>
             <span class="badge <%= 
               p.status === 'approved' ? 'bg-success' : 

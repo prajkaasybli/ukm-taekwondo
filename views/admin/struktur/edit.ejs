@@ -2,6 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Edit Pengurus - Admin</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
 </head>
@@ -11,25 +12,44 @@
   </nav>
   <div class="container">
     <h3 class="mb-4">Edit Pengurus Organisasi</h3>
-    <% if (typeof error_msg !== 'undefined' && error_msg) { %><div class="alert alert-danger"><%= error_msg %></div><% } %>
+    <% if (typeof error_msg !== 'undefined' && error_msg && error_msg.length > 0) { %>
+      <div class="alert alert-danger"><%= Array.isArray(error_msg) ? error_msg[0] : error_msg %></div>
+    <% } %>
     <div class="card shadow-sm">
       <div class="card-body">
-        <form action="/struktur/admin/edit/<%= pengurus.id_struktur %>" method="POST" enctype="multipart/form-data">
+        <!-- Form upload: action membawa ID pengurus dan token CSRF -->
+        <form action="/struktur/admin/edit/<%= pengurus.id_struktur %>?_csrf=<%= csrfToken %>" method="POST" enctype="multipart/form-data">
           <div class="mb-3">
-            <label>Pilih Anggota</label>
-            <select name="id_anggota" class="form-select" required>
+            <label class="form-label">Pilih Anggota</label>
+            <% var anggotaAda = anggota.some(a => a.id_anggota === pengurus.id_anggota); %>
+            <select name="id_anggota" class="form-select">
+              <option value="" <%= !pengurus.id_anggota ? 'selected' : '' %>>-- Belum dikaitkan dengan anggota --</option>
+              <% if (pengurus.id_anggota && !anggotaAda) { %>
+                <!-- Anggota ini sudah nonaktif sehingga tidak ada di daftar; tetap dipilih agar tidak terlepas tanpa sengaja -->
+                <option value="<%= pengurus.id_anggota %>" selected>(Anggota saat ini, status nonaktif)</option>
+              <% } %>
               <% anggota.forEach(a => { %>
                 <option value="<%= a.id_anggota %>" <%= pengurus.id_anggota === a.id_anggota ? 'selected' : '' %>><%= a.nama %></option>
               <% }) %>
             </select>
           </div>
-          <div class="mb-3"><label>Jabatan</label><input type="text" name="jabatan" class="form-control" value="<%= pengurus.jabatan %>" required></div>
-          <div class="mb-3"><label>Periode</label><input type="text" name="periode" class="form-control" value="<%= pengurus.periode %>" required></div>
           <div class="mb-3">
-            <label>Foto Saat Ini</label><br>
-            <img src="/uploads/struktur/<%= pengurus.foto %>" width="80" class="rounded mb-2">
-            <input type="file" name="foto" class="form-control" accept="image/*">
-            <small class="text-muted">Kosongkan jika tidak ingin mengganti foto</small>
+            <label class="form-label">Jabatan</label>
+            <input type="text" name="jabatan" class="form-control" maxlength="100" value="<%= pengurus.jabatan %>" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Periode</label>
+            <input type="text" name="periode" class="form-control" maxlength="20" value="<%= pengurus.periode %>" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Foto Saat Ini</label><br>
+            <% if (pengurus.foto && pengurus.foto !== 'default.png') { %>
+              <img src="/uploads/struktur/<%= pengurus.foto %>" width="80" class="rounded mb-2" alt="Foto saat ini">
+            <% } else { %>
+              <div class="text-muted small mb-2">Belum ada foto (memakai gambar bawaan)</div>
+            <% } %>
+            <input type="file" name="foto" class="form-control" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
+            <small class="text-muted">Format: JPG atau PNG, maksimal 5MB. Kosongkan jika tidak ingin mengganti foto.</small>
           </div>
           <button type="submit" class="btn btn-warning">Update Data</button>
           <a href="/struktur/admin" class="btn btn-secondary">Kembali</a>

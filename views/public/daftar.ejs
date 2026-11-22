@@ -32,14 +32,15 @@
           <div class="card-body p-4">
             <h3 class="fw-bold mb-4 text-center">📝 Pendaftaran Anggota Baru</h3>
             
-            <% if (typeof success_msg !== 'undefined' && success_msg) { %>
-              <div class="alert alert-success"><%= success_msg %></div>
+            <% if (typeof success_msg !== 'undefined' && success_msg && success_msg.length > 0) { %>
+              <div class="alert alert-success"><%= Array.isArray(success_msg) ? success_msg[0] : success_msg %></div>
             <% } %>
-            <% if (typeof error_msg !== 'undefined' && error_msg) { %>
-              <div class="alert alert-danger"><%= error_msg %></div>
+            <% if (typeof error_msg !== 'undefined' && error_msg && error_msg.length > 0) { %>
+              <div class="alert alert-danger"><%= Array.isArray(error_msg) ? error_msg[0] : error_msg %></div>
             <% } %>
 
             <form action="/daftar/submit" method="POST">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <div class="mb-3">
                 <label class="form-label">Nama Lengkap</label>
                 <input type="text" name="nama" class="form-control" required>
@@ -115,7 +116,6 @@
               <div class="mb-3">
                 <label class="form-label">Sabuk Saat Ini</label>
                 <select name="sabuk" class="form-select">
-                  <option value="Belum Ada">Belum Ada</option>
                   <option value="Putih">Putih</option>
                   <option value="Kuning">Kuning</option>
                   <option value="Kuning Strip">Kuning Strip</option>

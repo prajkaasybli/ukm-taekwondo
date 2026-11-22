@@ -8,34 +8,32 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
   <style>
     .detail-img { width: 100%; max-height: 400px; object-fit: cover; border-radius: 8px; }
+    .deskripsi { white-space: pre-line; }
+    .data-otomatis dt { font-weight: 600; font-size: .8rem; color: #6c757d; margin-bottom: 0; }
+    .data-otomatis dd { margin-bottom: .5rem; }
   </style>
 </head>
-<body>
+<body class="d-flex flex-column min-vh-100">
   <!-- Navbar -->
-  <nav class="navbar navbar-expand-lg navbar-dark bg-success">
-    <div class="container">
-        <a class="navbar-brand fw-bold d-flex align-items-center" href="/">
-            <!-- Placeholder untuk logo -->
-            <img src="/uploads/logo-taveja.png" alt="Logo" height="40" class="me-2"> 
-            TAVEJA
-        </a>
-      <ul class="navbar-nav ms-auto">
-        <li class="nav-item"><a class="nav-link" href="/">Home</a></li>
-        <li class="nav-item"><a class="nav-link" href="/anggota">Anggota</a></li>
-        <li class="nav-item"><a class="nav-link" href="/jadwal">Jadwal</a></li>
-        <li class="nav-item"><a class="nav-link active" href="/kegiatan">Kegiatan</a></li>
-        <li class="nav-item"><a class="nav-link" href="/prestasi">Prestasi</a></li>
-        <li class="nav-item ms-2">
-          <a class="btn btn-light text-success btn-sm" href="/admin/login">Login Admin</a>
-        </li>
-      </ul>
-    </div>
-  </nav>
+  <%- include('../partials/navbar', { active: 'kegiatan' }) %>
+
+  <%
+    var _kejuaraan = kegiatan.tipe === 'kejuaraan';
+    var _hari = new Date(kegiatan.tanggal);
+    var _tglPanjang = _hari.toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+  %>
 
   <!-- Content -->
   <div class="container py-5">
-    <a href="/kegiatan" class="btn btn-outline-secondary btn-sm mb-3">← Kembali</a>
-    
+    <a href="/kegiatan" class="btn btn-outline-secondary btn-sm mb-3">&larr; Kembali</a>
+
+    <% if (typeof success_msg !== 'undefined' && success_msg && success_msg.length > 0) { %>
+      <div class="alert alert-success"><i class="bi bi-check-circle me-2"></i><%= Array.isArray(success_msg) ? success_msg[0] : success_msg %></div>
+    <% } %>
+    <% if (typeof error_msg !== 'undefined' && error_msg && error_msg.length > 0) { %>
+      <div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-2"></i><%= Array.isArray(error_msg) ? error_msg[0] : error_msg %></div>
+    <% } %>
+
     <div class="row">
       <div class="col-lg-8">
         <div class="card border-0 shadow-sm mb-4">
@@ -43,92 +41,299 @@
             <img src="/uploads/kegiatan/foto/<%= kegiatan.foto %>" class="card-img-top detail-img" alt="<%= kegiatan.nama_kegiatan %>">
           <% } %>
           <div class="card-body p-4">
-            <span class="badge bg-info mb-2"><%= kegiatan.jenis %></span>
+            <span class="badge <%= _kejuaraan ? 'bg-warning text-dark' : 'bg-info' %> mb-2"><%= _kejuaraan ? 'Kejuaraan' : kegiatan.jenis %></span>
             <h2 class="fw-bold mb-3"><%= kegiatan.nama_kegiatan %></h2>
-            
+
             <div class="row mb-4">
               <div class="col-md-6">
-                <p class="mb-2"><i class="bi bi-calendar3 text-success me-2"></i><strong>Tanggal:</strong><br>
-                <%= new Date(kegiatan.tanggal).toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) %></p>
+                <p class="mb-2"><i class="bi bi-calendar3 text-success me-2"></i><strong>Tanggal pelaksanaan:</strong><br>
+                <%= _tglPanjang %></p>
               </div>
               <div class="col-md-6">
-                <p class="mb-2"><i class="bi bi-geo-alt text-success me-2"></i><strong>Lokasi:</strong><br>
+                <p class="mb-2"><i class="bi bi-geo-alt text-success me-2"></i><strong>Tempat:</strong><br>
                 <%= kegiatan.lokasi %></p>
               </div>
             </div>
 
-            <h5 class="fw-bold mb-3">Deskripsi Kegiatan</h5>
-            <p class="text-muted"><%= kegiatan.deskripsi || 'Tidak ada deskripsi' %></p>
+            <h5 class="fw-bold mb-3">Tentang kegiatan</h5>
+            <p class="text-muted deskripsi"><%= kegiatan.deskripsi || 'Belum ada deskripsi.' %></p>
+
+            <% if (persyaratan.length > 0) { %>
+              <h5 class="fw-bold mt-4 mb-2">Persyaratan</h5>
+              <p class="small text-muted mb-2">Siapkan berkas berikut untuk kegiatan ini:</p>
+              <ul class="mb-0">
+                <% persyaratan.forEach(function(p) { %><li><%= p.nama %></li><% }) %>
+              </ul>
+            <% } %>
 
             <% if (kegiatan.file_penjelasan) { %>
-              <div class="alert alert-light border mt-4">
-                <h6 class="fw-bold"><i class="bi bi-file-earmark-text me-2"></i>Dokumen Penjelasan</h6>
-                <p class="mb-2 small text-muted">Download file penjelasan lengkap kegiatan ini:</p>
-                <a href="/uploads/kegiatan/file/<%= kegiatan.file_penjelasan %>" class="btn btn-primary btn-sm" download target="_blank">
-                  <i class="bi bi-download me-1"></i> Download File
+              <div class="alert alert-light border mt-4 mb-0">
+                <h6 class="fw-bold"><i class="bi bi-file-earmark-text me-2"></i>Dokumen informasi</h6>
+                <p class="mb-2 small text-muted">Unduh dokumen penjelasan lengkap kegiatan ini:</p>
+                <a href="/uploads/kegiatan/file/<%= kegiatan.file_penjelasan %>" class="btn btn-primary btn-sm" download>
+                  <i class="bi bi-download me-1"></i> Unduh dokumen
                 </a>
               </div>
             <% } %>
           </div>
         </div>
+
+        <% if (sudahDaftar && persyaratan.length > 0) { %>
+          <!-- KUMPULKAN PERSYARATAN: hanya untuk anggota yang sudah mendaftar -->
+          <% var _lengkap = progres.terkumpul >= progres.total; %>
+          <div class="card border-0 shadow-sm mb-4" id="kumpul">
+            <div class="card-body p-4">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h5 class="fw-bold mb-0"><i class="bi bi-folder-check text-success me-2"></i>Kumpulkan Persyaratan</h5>
+                <span class="badge <%= _lengkap ? 'bg-success' : 'bg-warning text-dark' %> fs-6"><%= progres.terkumpul %>/<%= progres.total %> terkumpul</span>
+              </div>
+
+              <div class="progress mb-3" style="height: 8px;" role="progressbar" aria-valuenow="<%= progres.terkumpul %>" aria-valuemin="0" aria-valuemax="<%= progres.total %>">
+                <div class="progress-bar bg-success" style="width: <%= Math.round(progres.terkumpul * 100 / progres.total) %>%"></div>
+              </div>
+
+              <% if (_lengkap) { %>
+                <div class="alert alert-success py-2 small"><i class="bi bi-check-circle me-2"></i><strong>Persyaratan Anda sudah lengkap.</strong> Anda masih bisa mengganti berkas sebelum kegiatan berlangsung.</div>
+              <% } else if (tutup) { %>
+                <div class="alert alert-secondary py-2 small"><i class="bi bi-lock me-2"></i>Pengumpulan sudah ditutup karena kegiatan telah lewat.</div>
+              <% } else { %>
+                <div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle me-2"></i>Persyaratan Anda <strong>belum lengkap</strong>. Unggah file atau tempel link Google Drive untuk setiap persyaratan di bawah.</div>
+              <% } %>
+
+              <ul class="list-group list-group-flush">
+                <% persyaratan.forEach(function(p) { %>
+                  <% var k = pengumpulan[p.id_persyaratan]; %>
+                  <li class="list-group-item px-0">
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                      <div>
+                        <div class="fw-semibold"><%= p.nama %></div>
+                        <% if (k) { %>
+                          <div class="small text-success">
+                            <i class="bi bi-check-circle-fill me-1"></i>Sudah dikumpulkan
+                            <span class="text-muted">&middot; <%= new Date(k.tanggal).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) %></span>
+                          </div>
+                          <div class="small">
+                            <% if (k.adaFile) { %>
+                              <a href="/kegiatan/berkas/<%= k.id %>"><i class="bi bi-download me-1"></i>Unduh berkas saya</a>
+                            <% } else if (k.link) { %>
+                              <a href="<%= k.link %>" target="_blank" rel="noopener noreferrer"><i class="bi bi-box-arrow-up-right me-1"></i>Buka link saya</a>
+                            <% } %>
+                          </div>
+                        <% } else { %>
+                          <div class="small text-muted"><i class="bi bi-circle me-1"></i>Belum dikumpulkan</div>
+                        <% } %>
+                      </div>
+
+                      <% if (!tutup) { %>
+                        <div class="d-flex gap-1">
+                          <button type="button" class="btn btn-sm <%= k ? 'btn-outline-secondary' : 'btn-success' %>" data-bs-toggle="collapse" data-bs-target="#form-<%= p.id_persyaratan %>" aria-expanded="false">
+                            <i class="bi <%= k ? 'bi-arrow-repeat' : 'bi-upload' %> me-1"></i><%= k ? 'Ganti' : 'Kumpulkan' %>
+                          </button>
+                          <% if (k) { %>
+                            <form action="/kegiatan/kumpul/<%= p.id_persyaratan %>?_method=DELETE" method="POST" class="m-0"
+                                  onsubmit="return confirm('Hapus kiriman ini?')">
+                              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                              <button type="submit" class="btn btn-sm btn-outline-danger" title="Hapus kiriman"><i class="bi bi-trash"></i></button>
+                            </form>
+                          <% } %>
+                        </div>
+                      <% } %>
+                    </div>
+
+                    <% if (!tutup) { %>
+                      <div class="collapse mt-3" id="form-<%= p.id_persyaratan %>">
+                        <div class="border rounded p-3 bg-light">
+                          <ul class="nav nav-pills nav-fill mb-3 small" role="tablist">
+                            <li class="nav-item" role="presentation">
+                              <button class="nav-link active py-1" data-bs-toggle="pill" data-bs-target="#tab-file-<%= p.id_persyaratan %>" type="button" role="tab"><i class="bi bi-file-earmark-arrow-up me-1"></i>Unggah file</button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                              <button class="nav-link py-1" data-bs-toggle="pill" data-bs-target="#tab-link-<%= p.id_persyaratan %>" type="button" role="tab"><i class="bi bi-link-45deg me-1"></i>Link Google Drive</button>
+                            </li>
+                          </ul>
+                          <div class="tab-content">
+                            <div class="tab-pane fade show active" id="tab-file-<%= p.id_persyaratan %>" role="tabpanel">
+                              <!-- Form upload: token CSRF diletakkan di alamat action -->
+                              <form action="/kegiatan/kumpul/<%= p.id_persyaratan %>?_csrf=<%= csrfToken %>" method="POST" enctype="multipart/form-data">
+                                <input type="file" name="berkas" class="form-control form-control-sm mb-2" accept=".jpg,.jpeg,.png,.pdf,.doc,.docx" required>
+                                <div class="form-text mb-2">JPG, PNG, PDF, atau DOC/DOCX. Maksimal 10MB.</div>
+                                <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-upload me-1"></i>Kirim file</button>
+                              </form>
+                            </div>
+                            <div class="tab-pane fade" id="tab-link-<%= p.id_persyaratan %>" role="tabpanel">
+                              <form action="/kegiatan/kumpul/<%= p.id_persyaratan %>" method="POST">
+                                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                                <input type="url" name="link" class="form-control form-control-sm mb-2" maxlength="500" placeholder="https://drive.google.com/file/d/..." required>
+                                <div class="form-text mb-2">Atur akses link ke <strong>"Siapa saja yang memiliki link"</strong> agar bisa dibuka panitia.</div>
+                                <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-send me-1"></i>Kirim link</button>
+                              </form>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    <% } %>
+                  </li>
+                <% }) %>
+              </ul>
+            </div>
+          </div>
+        <% } %>
       </div>
 
       <!-- Sidebar Pendaftaran -->
       <div class="col-lg-4">
         <div class="card border-0 shadow-sm">
           <div class="card-body p-4">
-            <h5 class="fw-bold mb-3">📝 Pendaftaran</h5>
-            
-            <% if (kegiatan.ada_pendaftaran) { %>
-              
-              <% if (sudahDaftar) { %>
-                <div class="alert alert-success">
-                  <i class="bi bi-check-circle me-2"></i>Anda sudah terdaftar di kegiatan ini!
-                </div>
-              <% } else if (isAnggota) { %>
-                
-                <% if (kegiatan.link_pendaftaran) { %>
-                  <p class="small text-muted mb-3">Klik tombol di bawah untuk mendaftar:</p>
-                  <a href="<%= kegiatan.link_pendaftaran %>" target="_blank" class="btn btn-success w-100 mb-2">
-                    <i class="bi bi-box-arrow-up-right me-2"></i>Buka Formulir Pendaftaran
-                  </a>
-                  <form action="/kegiatan/daftar/<%= kegiatan.id_kegiatan %>" method="POST">
-                    <button type="submit" class="btn btn-outline-success w-100">
-                      <i class="bi bi-check-circle me-2"></i>Konfirmasi Pendaftaran
-                    </button>
-                  </form>
-                <% } else { %>
-                  <form action="/kegiatan/daftar/<%= kegiatan.id_kegiatan %>" method="POST">
-                    <button type="submit" class="btn btn-success w-100">
-                      <i class="bi bi-person-plus me-2"></i>Daftar Sekarang
-                    </button>
-                  </form>
+            <h5 class="fw-bold mb-3"><i class="bi bi-pencil-square me-2"></i>Pendaftaran</h5>
+
+            <% if (!kegiatan.ada_pendaftaran && !sudahDaftar) { %>
+              <div class="alert alert-info mb-0">
+                <i class="bi bi-info-circle me-2"></i>Kegiatan ini tidak membuka pendaftaran. Hanya untuk informasi.
+              </div>
+
+            <% } else if (sudahDaftar) { %>
+              <!-- SUDAH TERDAFTAR: file persyaratan dan grup WhatsApp baru tampil di sini -->
+              <div class="alert alert-success">
+                <i class="bi bi-check-circle me-2"></i><strong>Anda sudah terdaftar</strong> di kegiatan ini.
+                <% if (_kejuaraan && pendaftaran && pendaftaran.kategori) { %>
+                  <div class="mt-1 small">Kategori: <strong><%= labelKategori(pendaftaran.kategori, pendaftaran.sub_kategori) %></strong></div>
                 <% } %>
-                
-              <% } else { %>
-                <div class="alert alert-warning">
-                  <i class="bi bi-exclamation-triangle me-2"></i>
-                  <strong>Hanya anggota yang bisa mendaftar!</strong>
-                </div>
-                <p class="small text-muted mb-3">Silakan login dengan akun anggota Anda untuk mendaftar kegiatan ini.</p>
-                <a href="/anggota/login" class="btn btn-outline-primary w-100">
-                  <i class="bi bi-box-arrow-in-right me-2"></i>Login Anggota
+              </div>
+
+              <% if (persyaratan.length > 0) { %>
+                <a href="#kumpul" class="btn <%= progres.terkumpul >= progres.total ? 'btn-outline-success' : 'btn-warning' %> btn-sm w-100 mb-3">
+                  <i class="bi bi-folder-check me-1"></i>Persyaratan: <%= progres.terkumpul >= progres.total ? 'sudah lengkap' : 'belum lengkap ' + progres.terkumpul + '/' + progres.total %>
                 </a>
               <% } %>
 
-            <% } else { %>
-              <div class="alert alert-info">
-                <i class="bi bi-info-circle me-2"></i>
-                Kegiatan ini tidak membuka pendaftaran. Hanya untuk informasi.
+              <% if (lampiran.length > 0) { %>
+                <h6 class="fw-bold mt-3"><i class="bi bi-paperclip me-1"></i>File persyaratan</h6>
+                <div class="list-group mb-3">
+                  <% lampiran.forEach(function(l) { %>
+                    <a href="/kegiatan/lampiran/<%= l.id_lampiran %>" class="list-group-item list-group-item-action d-flex align-items-center gap-2">
+                      <i class="bi bi-download text-success"></i><span class="text-break"><%= l.nama %></span>
+                    </a>
+                  <% }) %>
+                </div>
+              <% } %>
+
+              <% if (kegiatan.link_wa) { %>
+                <a href="<%= kegiatan.link_wa %>" target="_blank" rel="noopener noreferrer" class="btn btn-success w-100">
+                  <i class="bi bi-whatsapp me-2"></i>Masuk grup WhatsApp
+                </a>
+              <% } %>
+
+            <% } else if (tutup) { %>
+              <div class="alert alert-secondary mb-0">
+                <i class="bi bi-lock me-2"></i>Pendaftaran sudah ditutup karena kegiatan telah lewat.
               </div>
+
+            <% } else if (!isAnggota) { %>
+              <div class="alert alert-warning">
+                <i class="bi bi-exclamation-triangle me-2"></i><strong>Hanya anggota yang bisa mendaftar!</strong>
+              </div>
+              <p class="small text-muted mb-3">Silakan login dengan akun anggota Anda untuk mendaftar kegiatan ini.</p>
+              <a href="/anggota/login" class="btn btn-outline-success w-100">
+                <i class="bi bi-box-arrow-in-right me-2"></i>Login Anggota
+              </a>
+
+            <% } else if (!_kejuaraan) { %>
+              <!-- ACARA INTERNAL: tanpa form, cukup klik daftar -->
+              <p class="small text-muted">Klik tombol di bawah untuk mendaftar. Data Anda diambil otomatis dari akun anggota.</p>
+              <form action="/kegiatan/daftar/<%= kegiatan.id_kegiatan %>" method="POST">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button type="submit" class="btn btn-success w-100">
+                  <i class="bi bi-person-plus me-2"></i>Daftar Sekarang
+                </button>
+              </form>
+              <p class="small text-muted mt-3 mb-0">Setelah mendaftar, file persyaratan dan grup WhatsApp (jika ada) akan muncul di sini.</p>
+
+            <% } else { %>
+              <!-- KEJUARAAN: data diri otomatis, anggota hanya memilih kategori -->
+              <p class="small text-muted">Data berikut diambil otomatis dari akun Anda:</p>
+              <dl class="data-otomatis border rounded p-3 bg-light">
+                <dt>Nama</dt><dd><%= anggota ? anggota.nama : '-' %></dd>
+                <dt>NIM</dt><dd><%= anggota ? anggota.nim : '-' %></dd>
+                <dt>Jurusan</dt><dd class="mb-0"><%= anggota ? anggota.jurusan : '-' %></dd>
+                <% if (anggota && anggota.fakultas) { %>
+                  <dt class="mt-2">Fakultas</dt><dd class="mb-0"><%= fakultasNama[anggota.fakultas] || anggota.fakultas %> (<%= anggota.fakultas %>)</dd>
+                <% } %>
+              </dl>
+
+              <form action="/kegiatan/daftar/<%= kegiatan.id_kegiatan %>" method="POST" id="formDaftar">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+                <% if (!anggota || !anggota.fakultas) { %>
+                  <div class="mb-3">
+                    <label class="form-label fw-bold" for="fakultas">Fakultas</label>
+                    <select name="fakultas" id="fakultas" class="form-select" required>
+                      <option value="">-- Pilih fakultas --</option>
+                      <% fakultasList.forEach(function(f) { %>
+                        <option value="<%= f.kode %>"><%= f.nama %> (<%= f.kode %>)</option>
+                      <% }) %>
+                    </select>
+                    <div class="form-text">Hanya diisi sekali, lalu tersimpan di data Anda.</div>
+                  </div>
+                <% } %>
+
+                <div class="mb-3">
+                  <label class="form-label fw-bold">Kategori pertandingan</label>
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="kategori" id="kat_pomsae" value="Pomsae" required>
+                    <label class="form-check-label" for="kat_pomsae">Pomsae</label>
+                  </div>
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="kategori" id="kat_kyourugi" value="Kyourugi">
+                    <label class="form-check-label" for="kat_kyourugi">Kyourugi</label>
+                  </div>
+                </div>
+
+                <!-- Lanjutan Pomsae -->
+                <div class="mb-3 d-none" id="grupPomsae">
+                  <label class="form-label fw-bold" for="pomsae_nomor">Nomor Pomsae</label>
+                  <select name="pomsae_nomor" id="pomsae_nomor" class="form-select" disabled>
+                    <option value="">-- Pilih --</option>
+                    <% pomsaeList.forEach(function(n) { %><option value="<%= n %>"><%= n %></option><% }) %>
+                  </select>
+                </div>
+
+                <!-- Lanjutan Kyourugi -->
+                <div class="d-none" id="grupKyourugi">
+                  <div class="mb-3">
+                    <label class="form-label fw-bold">Putra / Putri</label>
+                    <div class="d-flex gap-3">
+                      <% Object.keys(kyourugiList).forEach(function(g) { %>
+                        <div class="form-check">
+                          <input class="form-check-input kyo-gender" type="radio" name="kyourugi_gender" id="kyo_<%= g %>" value="<%= g %>" disabled>
+                          <label class="form-check-label" for="kyo_<%= g %>"><%= g %></label>
+                        </div>
+                      <% }) %>
+                    </div>
+                  </div>
+                  <% Object.keys(kyourugiList).forEach(function(g) { %>
+                    <div class="mb-3 d-none kyo-kelas-wrap" data-gender="<%= g %>">
+                      <label class="form-label fw-bold" for="kelas_<%= g %>">Kelas pertandingan (Senior, <%= g %>)</label>
+                      <select name="kyourugi_kelas" id="kelas_<%= g %>" class="form-select" disabled>
+                        <option value="">-- Pilih kelas --</option>
+                        <% kyourugiList[g].forEach(function(k) { %><option value="<%= k %>"><%= k %></option><% }) %>
+                      </select>
+                    </div>
+                  <% }) %>
+                  <div class="form-text mb-3">U = di bawah (kg), O = di atas (kg).</div>
+                </div>
+
+                <button type="submit" class="btn btn-success w-100">
+                  <i class="bi bi-person-plus me-2"></i>Kirim Pendaftaran
+                </button>
+              </form>
+              <p class="small text-muted mt-3 mb-0">Setelah mendaftar, file persyaratan dan grup WhatsApp (jika ada) akan muncul di sini.</p>
             <% } %>
 
             <hr class="my-4">
-            
             <div class="small text-muted">
-              <p class="mb-1"><strong>Jenis:</strong> <%= kegiatan.jenis %></p>
-              <p class="mb-0"><strong>Status:</strong> 
-                <%= new Date(kegiatan.tanggal) > new Date() ? '<span class="text-success">Akan Datang</span>' : '<span class="text-secondary">Selesai</span>' %>
+              <p class="mb-1"><strong>Tipe:</strong> <%= _kejuaraan ? 'Kejuaraan' : 'Acara internal' %></p>
+              <p class="mb-0"><strong>Status:</strong>
+                <% if (tutup) { %><span class="text-secondary">Selesai</span><% } else { %><span class="text-success">Akan datang</span><% } %>
               </p>
             </div>
           </div>
@@ -138,10 +343,48 @@
   </div>
 
   <!-- Footer -->
-  <footer class="bg-dark text-white text-center py-3 mt-auto">
-    <small>© <%= new Date().getFullYear() %> UKM Taekwondo UPN Veteran Jakarta</small>
-  </footer>
+  <%- include('../partials/footer') %>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <% if (_kejuaraan && isAnggota && !sudahDaftar && !tutup && kegiatan.ada_pendaftaran) { %>
+  <script>
+    (function () {
+      var form = document.getElementById('formDaftar');
+      if (!form) return;
+      var grupPomsae = document.getElementById('grupPomsae');
+      var selPomsae = document.getElementById('pomsae_nomor');
+      var grupKyo = document.getElementById('grupKyourugi');
+      var genderRadios = form.querySelectorAll('.kyo-gender');
+      var kelasWraps = form.querySelectorAll('.kyo-kelas-wrap');
+
+      function aktif(el, on) { el.disabled = !on; el.required = on; }
+
+      function sinkron() {
+        var kat = form.querySelector('input[name="kategori"]:checked');
+        var pom = kat && kat.value === 'Pomsae';
+        var kyo = kat && kat.value === 'Kyourugi';
+
+        grupPomsae.classList.toggle('d-none', !pom);
+        aktif(selPomsae, !!pom);
+
+        grupKyo.classList.toggle('d-none', !kyo);
+        var gender = null;
+        for (var i = 0; i < genderRadios.length; i++) {
+          genderRadios[i].disabled = !kyo;
+          genderRadios[i].required = !!kyo;
+          if (kyo && genderRadios[i].checked) gender = genderRadios[i].value;
+        }
+        for (var j = 0; j < kelasWraps.length; j++) {
+          var cocok = !!kyo && gender === kelasWraps[j].getAttribute('data-gender');
+          kelasWraps[j].classList.toggle('d-none', !cocok);
+          aktif(kelasWraps[j].querySelector('select'), cocok);
+        }
+      }
+
+      form.addEventListener('change', sinkron);
+      sinkron();
+    })();
+  </script>
+  <% } %>
 </body>
 </html>

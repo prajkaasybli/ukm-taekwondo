@@ -1,54 +1,39 @@
 const express = require('express');
 const router = express.Router();
-const multer = require('multer');
-const path = require('path');
-const fs = require('fs');
 const prestasiController = require('../controllers/prestasiController');
-
-// ✅ GABUNGKAN SEMUA MIDDLEWARE DI SINI
-const { checkAuth, checkMemberAuth } = require('../middleware/auth');
+const upload = require('../middleware/upload');
+const { checkAuth, checkMemberAuth, checkViewerAuth } = require('../middleware/auth');
 
 // ============================================
-// KONFIGURASI UPLOAD FOTO
+// KONFIGURASI UPLOAD
 // ============================================
-const uploadDir = path.join(__dirname, '../public/uploads/prestasi');
-if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadDir),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    const name = path.basename(file.originalname, ext)
-      .toLowerCase()
-      .replace(/\s+/g, '-')
-      .replace(/[^a-z0-9\-_.]/g, '');
-    cb(null, `prestasi-${Date.now()}-${name}${ext}`);
-  }
+//  - foto       : gambar JPG/PNG maks 5MB, publik (public/uploads/prestasi)
+//  - sertifikat : JPG/PNG/PDF maks 10MB, PRIVAT (private_uploads/sertifikat).
+//                 Tidak bisa dibuka lewat /uploads; hanya lewat GET /prestasi/sertifikat/:id
+//                 yang memeriksa login.
+// Nama file diacak dan isi file diperiksa (verifyUploads), bukan hanya ekstensi/tipe dari browser.
+const prestasiUpload = upload.createUpload({
+  foto: { dir: 'prestasi', type: 'image' },
+  sertifikat: { dir: 'sertifikat', type: 'sertifikat', private: true },
 });
-
-// ✅ NAMA VARIABLE: 'upload' (bukan prestasiUpload)
-const upload = multer({ 
-  storage, 
-  limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    if (/jpeg|jpg|png/.test(file.mimetype)) cb(null, true);
-    else cb(new Error('Hanya gambar JPG/PNG!'));
-  }
-});
+const berkasPrestasi = prestasiUpload.fields([
+  { name: 'foto', maxCount: 1 },
+  { name: 'sertifikat', maxCount: 1 },
+]);
 
 // ============================================
 // PUBLIC ROUTES
 // ============================================
 router.get('/', prestasiController.getPrestasiPublic);
 
+// Sertifikat: hanya admin atau anggota yang login
+router.get('/sertifikat/:id', checkViewerAuth, prestasiController.lihatSertifikat);
+
 // ============================================
 // MEMBER ROUTES (Anggota Login)
 // ============================================
 router.get('/submit', checkMemberAuth, prestasiController.showMemberSubmitForm);
-
-// ✅ PERBAIKAN: pakai 'upload' bukan 'prestasiUpload'
-router.post('/submit', checkMemberAuth, upload.single('foto'), prestasiController.submitPrestasiMember);
-
+router.post('/submit', checkMemberAuth, berkasPrestasi, upload.verifyUploads, prestasiController.submitPrestasiMember);
 router.get('/my-submissions', checkMemberAuth, prestasiController.getMySubmissions);
 
 // ============================================
@@ -56,12 +41,14 @@ router.get('/my-submissions', checkMemberAuth, prestasiController.getMySubmissio
 // ============================================
 router.get('/admin', checkAuth, prestasiController.getPrestasiAdmin);
 router.get('/admin/tambah', checkAuth, prestasiController.showAddForm);
-router.post('/admin/tambah', checkAuth, upload.single('foto'), prestasiController.addPrestasi);
+router.post('/admin/tambah', checkAuth, berkasPrestasi, upload.verifyUploads, prestasiController.addPrestasi);
 router.get('/admin/edit/:id', checkAuth, prestasiController.showEditForm);
-router.post('/admin/edit/:id', checkAuth, upload.single('foto'), prestasiController.updatePrestasi);
-router.get('/admin/hapus/:id', checkAuth, prestasiController.deletePrestasi);
+router.post('/admin/edit/:id', checkAuth, berkasPrestasi, upload.verifyUploads, prestasiController.updatePrestasi);
 
-// Admin Approval Routes
+// Hapus memakai DELETE (form POST dengan ?_method=DELETE), bukan link GET
+router.delete('/admin/hapus/:id', checkAuth, prestasiController.deletePrestasi);
+
+// Admin Approval Routes (sudah POST; form-nya perlu token CSRF)
 router.get('/admin/pending', checkAuth, prestasiController.getPendingPrestasi);
 router.post('/admin/approve/:id', checkAuth, prestasiController.approvePrestasi);
 router.post('/admin/reject/:id', checkAuth, prestasiController.rejectPrestasi);

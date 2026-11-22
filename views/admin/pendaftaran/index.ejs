@@ -2,6 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Verifikasi Pendaftaran - Admin</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
@@ -20,29 +21,29 @@
   </style>
 </head>
 <body>
-  <!-- ✅ TOAST NOTIFICATION CONTAINER (FIXED) -->
-<div class="toast-container">
-  <% if (typeof success_msg !== 'undefined' && success_msg.length > 0) { %>
-    <div class="toast align-items-center text-bg-success border-0 show" role="alert" data-bs-delay="5000">
-      <div class="d-flex">
-        <div class="toast-body">
-          <i class="bi bi-check-circle me-2"></i><%= success_msg[0] %>
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div class="toast-container">
+    <% if (typeof success_msg !== 'undefined' && success_msg && success_msg.length > 0) { %>
+      <div class="toast align-items-center text-bg-success border-0 show" role="alert">
+        <div class="d-flex">
+          <div class="toast-body">
+            <i class="bi bi-check-circle me-2"></i><%= success_msg[0] %>
+          </div>
+          <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
         </div>
-        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
       </div>
-    </div>
-  <% } %>
-  <% if (typeof error_msg !== 'undefined' && error_msg.length > 0) { %>
-    <div class="toast align-items-center text-bg-danger border-0 show" role="alert" data-bs-delay="5000">
-      <div class="d-flex">
-        <div class="toast-body">
-          <i class="bi bi-exclamation-triangle me-2"></i><%= error_msg[0] %>
+    <% } %>
+    <% if (typeof error_msg !== 'undefined' && error_msg && error_msg.length > 0) { %>
+      <div class="toast align-items-center text-bg-danger border-0 show" role="alert">
+        <div class="d-flex">
+          <div class="toast-body">
+            <i class="bi bi-exclamation-triangle me-2"></i><%= error_msg[0] %>
+          </div>
+          <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
         </div>
-        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
       </div>
-    </div>
-  <% } %>
-</div>
+    <% } %>
+  </div>
 
   <nav class="navbar navbar-dark bg-success mb-4">
     <div class="container">
@@ -79,7 +80,7 @@
               </tr>
             </thead>
             <tbody>
-              <% if (typeof pendaftaran !== 'undefined' && pendaftaran.length > 0) { %>
+              <% if (typeof pendaftaran !== 'undefined' && pendaftaran && pendaftaran.length > 0) { %>
                 <% pendaftaran.forEach(function(p, i) { %>
                 <tr>
                   <td><%= i + 1 %></td>
@@ -88,20 +89,38 @@
                   <td><%= p.jurusan %></td>
                   <td><%= p.angkatan %></td>
                   <td><%= p.sabuk %></td>
-                  <td><%= p.no_hp %></td>
+                  <td class="text-nowrap">
+                    <% if (p.no_hp) { %>
+                      <span><%= p.no_hp %></span>
+                      <% if (p.wa) { %>
+                        <a href="<%= p.wa %>" target="_blank" rel="noopener noreferrer"
+                           class="btn btn-sm btn-outline-success ms-1 py-0"
+                           title="<%= p.status === 'Approved' ? 'Kirim pesan WhatsApp berisi link grup' : 'Chat lewat WhatsApp' %>">
+                          <i class="bi bi-whatsapp"></i>
+                        </a>
+                      <% } %>
+                    <% } else { %>
+                      <span class="text-muted">-</span>
+                    <% } %>
+                  </td>
                   <td><%= new Date(p.tanggal_daftar).toLocaleDateString('id-ID') %></td>
                   <td>
                     <span class="badge <%= p.status === 'Pending' ? 'bg-warning text-dark' : p.status === 'Approved' ? 'bg-success' : 'bg-danger' %>"><%= p.status %></span>
                   </td>
                   <td class="text-center">
                     <% if (p.status === 'Pending') { %>
-                      <div class="btn-group" role="group">
-                        <a href="/daftar/admin/verify/<%= p.id_pendaftaran %>/approve" class="btn btn-sm btn-success" onclick="return confirm('Approve pendaftar ini?')">
-                          <i class="bi bi-check"></i>
-                        </a>
-                        <a href="/daftar/admin/verify/<%= p.id_pendaftaran %>/reject" class="btn btn-sm btn-danger" onclick="return confirm('Reject pendaftar ini?')">
-                          <i class="bi bi-x"></i>
-                        </a>
+                      <div class="d-flex gap-1 justify-content-center">
+                        <!-- Verifikasi memakai form POST + token CSRF (bukan link GET) -->
+                        <form action="/daftar/admin/verify/<%= p.id_pendaftaran %>/approve" method="POST" class="d-inline"
+                              onsubmit="return confirm('Approve pendaftar ini?')">
+                          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                          <button type="submit" class="btn btn-sm btn-success" title="Approve"><i class="bi bi-check"></i></button>
+                        </form>
+                        <form action="/daftar/admin/verify/<%= p.id_pendaftaran %>/reject" method="POST" class="d-inline"
+                              onsubmit="return confirm('Reject pendaftar ini?')">
+                          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                          <button type="submit" class="btn btn-sm btn-danger" title="Reject"><i class="bi bi-x"></i></button>
+                        </form>
                       </div>
                     <% } else { %>
                       <span class="text-muted">-</span>
@@ -121,14 +140,9 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
   <script>
-    document.addEventListener('DOMContentLoaded', function() {
-      var toastElList = [].slice.call(document.querySelectorAll('.toast'));
-      var toastList = toastElList.map(function(toastEl) {
-        return new bootstrap.Toast(toastEl, { delay: 5000 });
-      });
-      toastList.forEach(function(toast) {
-        toast.show();
-      });
+    // Toast otomatis hilang setelah 5 detik
+    document.querySelectorAll('.toast').forEach(function (el) {
+      new bootstrap.Toast(el, { delay: 5000 }).show();
     });
   </script>
 </body>

@@ -32,22 +32,29 @@
       <p class="text-muted">UKM Taekwondo UPN Veteran Jakarta</p>
     </div>
 
-    <% if (typeof success_msg !== 'undefined' && success_msg) { %>
-      <div class="alert alert-success"><%= success_msg %></div>
+    <% if (typeof success_msg !== 'undefined' && success_msg && success_msg.length > 0) { %>
+      <div class="alert alert-success"><%= Array.isArray(success_msg) ? success_msg[0] : success_msg %></div>
     <% } %>
-    <% if (typeof error_msg !== 'undefined' && error_msg) { %>
-      <div class="alert alert-danger"><%= error_msg %></div>
+    <% if (typeof error_msg !== 'undefined' && error_msg && error_msg.length > 0) { %>
+      <div class="alert alert-danger"><%= Array.isArray(error_msg) ? error_msg[0] : error_msg %></div>
     <% } %>
 
     <form action="/anggota/login" method="POST">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <div class="mb-3">
-        <label class="form-label fw-bold">Email</label>
-        <input type="email" name="email" class="form-control" placeholder="nama@email.com" required>
+        <label class="form-label fw-bold" for="email">Email</label>
+        <input type="email" id="email" name="email" class="form-control" placeholder="nama@email.com" autocomplete="username" required>
       </div>
 
       <div class="mb-3">
-        <label class="form-label fw-bold">Password</label>
-        <input type="password" name="password" class="form-control" placeholder="••••••••" required>
+        <label class="form-label fw-bold" for="password">Password</label>
+        <div class="input-group">
+          <input type="password" id="password" name="password" class="form-control" placeholder="••••••••" autocomplete="current-password" required>
+          <button type="button" class="btn btn-outline-secondary" data-toggle-password="password"
+                  aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan / sembunyikan password">
+            <i class="bi bi-eye"></i>
+          </button>
+        </div>
       </div>
 
       <button type="submit" class="btn btn-success w-100 py-2 fw-bold">
@@ -72,5 +79,21 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+  <!-- Tombol lihat/sembunyikan password -->
+  <script>
+    document.querySelectorAll('[data-toggle-password]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var input = document.getElementById(btn.getAttribute('data-toggle-password'));
+        if (!input) return;
+        var tampil = input.type === 'password';
+        input.type = tampil ? 'text' : 'password';
+        btn.setAttribute('aria-pressed', tampil ? 'true' : 'false');
+        btn.setAttribute('aria-label', tampil ? 'Sembunyikan password' : 'Tampilkan password');
+        btn.querySelector('i').className = tampil ? 'bi bi-eye-slash' : 'bi bi-eye';
+        input.focus();
+      });
+    });
+  </script>
 </body>
 </html>

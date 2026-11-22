@@ -36,7 +36,12 @@ const Prestasi = sequelize.define('Prestasi', {
     type: DataTypes.STRING(255),
     allowNull: true
   },
-  // ✅ TAMBAHKAN FIELD STATUS (dengan koma di field sebelumnya)
+  // Sertifikat kejuaraan (JPG/PNG/PDF). Disimpan di private_uploads/sertifikat,
+  // hanya bisa dilihat admin dan anggota yang login lewat /prestasi/sertifikat/:id
+  sertifikat: {
+    type: DataTypes.STRING(255),
+    allowNull: true
+  },
   status: {
     type: DataTypes.ENUM('pending', 'approved', 'rejected'),
     defaultValue: 'pending',

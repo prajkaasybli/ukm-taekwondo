@@ -2,10 +2,20 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pendaftaran Kegiatan - Admin</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
 </head>
 <body>
+  <div style="position:fixed;top:20px;right:20px;z-index:1055;min-width:300px;">
+    <% if (typeof success_msg !== 'undefined' && success_msg && success_msg.length > 0) { %>
+      <div class="alert alert-success shadow alert-dismissible fade show"><i class="bi bi-check-circle me-2"></i><%= success_msg[0] %><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+    <% } %>
+    <% if (typeof error_msg !== 'undefined' && error_msg && error_msg.length > 0) { %>
+      <div class="alert alert-danger shadow alert-dismissible fade show"><i class="bi bi-exclamation-triangle me-2"></i><%= error_msg[0] %><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+    <% } %>
+  </div>
   <nav class="navbar navbar-dark bg-success mb-4">
     <div class="container-fluid">
       <span class="navbar-brand">UKM Taekwondo Admin</span>
@@ -13,59 +23,193 @@
     </div>
   </nav>
 
-  <div class="container">
-    <div class="d-flex justify-content-between align-items-center mb-4">
+  <%
+    var _kejuaraan = kegiatan.tipe === 'kejuaraan';
+    var _adaSyarat = persyaratan.length > 0;
+    var _kolom = 8 + (_kejuaraan ? 1 : 0) + (_adaSyarat ? 1 : 0); // jumlah kolom tabel (untuk baris detail)
+  %>
+
+  <div class="container-fluid px-4 pb-5">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
       <div>
-        <h3>📋 Pendaftaran: <%= kegiatan.nama_kegiatan %></h3>
-        <p class="text-muted mb-0"><%= new Date(kegiatan.tanggal).toLocaleDateString('id-ID') %> | <%= kegiatan.lokasi %></p>
+        <h3 class="mb-1">Pendaftar: <%= kegiatan.nama_kegiatan %></h3>
+        <p class="text-muted mb-0">
+          <span class="badge <%= _kejuaraan ? 'bg-warning text-dark' : 'bg-info' %>"><%= _kejuaraan ? 'Kejuaraan' : 'Acara internal' %></span>
+          <%= new Date(kegiatan.tanggal).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) %> | <%= kegiatan.lokasi %>
+        </p>
       </div>
-      <div>
-        <a href="/kegiatan/admin" class="btn btn-secondary btn-sm">← Kembali</a>
-        <% if (kegiatan.link_pendaftaran) { %>
-          <a href="<%= kegiatan.link_pendaftaran %>" target="_blank" class="btn btn-primary btn-sm ms-2">🔗 Link Pendaftaran</a>
+      <div class="d-flex flex-wrap gap-2">
+        <% if (pendaftar.length > 0) { %>
+          <a href="/kegiatan/admin/pendaftaran/<%= kegiatan.id_kegiatan %>/ekspor.xlsx" class="btn btn-success btn-sm">
+            <i class="bi bi-file-earmark-excel me-1"></i>Ekspor Excel
+          </a>
+          <a href="/kegiatan/admin/pendaftaran/<%= kegiatan.id_kegiatan %>/ekspor.docx" class="btn btn-primary btn-sm">
+            <i class="bi bi-file-earmark-word me-1"></i>Ekspor Word
+          </a>
         <% } %>
+        <a href="/kegiatan/admin" class="btn btn-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i>Kembali</a>
       </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+      <div class="col-6 col-md-3 col-xl-2">
+        <div class="card shadow-sm h-100"><div class="card-body">
+          <div class="text-muted small">Total pendaftar</div>
+          <div class="display-6 fw-bold text-success"><%= ringkasan.total %></div>
+        </div></div>
+      </div>
+      <% if (_adaSyarat) { %>
+        <div class="col-6 col-md-3 col-xl-2">
+          <div class="card shadow-sm h-100"><div class="card-body">
+            <div class="text-muted small">Persyaratan lengkap</div>
+            <div class="display-6 fw-bold text-success"><%= ringkasan.lengkap %></div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3 col-xl-2">
+          <div class="card shadow-sm h-100"><div class="card-body">
+            <div class="text-muted small">Belum lengkap</div>
+            <div class="display-6 fw-bold text-warning"><%= ringkasan.belum %></div>
+          </div></div>
+        </div>
+      <% } %>
+      <% if (_kejuaraan) { %>
+        <div class="col-12 col-xl">
+          <div class="card shadow-sm h-100"><div class="card-body">
+            <div class="text-muted small mb-2">Jumlah per kategori</div>
+            <% if (Object.keys(rekap).length === 0) { %>
+              <span class="text-muted">Belum ada data.</span>
+            <% } else { %>
+              <% Object.keys(rekap).sort().forEach(function(label) { %>
+                <span class="badge bg-light text-dark border me-1 mb-1 fs-6 fw-normal"><%= label %> <strong class="ms-1"><%= rekap[label] %></strong></span>
+              <% }) %>
+            <% } %>
+          </div></div>
+        </div>
+      <% } %>
     </div>
 
     <div class="card shadow-sm">
       <div class="card-body">
-        <div class="alert alert-info">
-          <strong>Total Pendaftar:</strong> <%= pendaftar.length %> orang
-        </div>
-
         <% if (pendaftar.length > 0) { %>
-          <table class="table table-striped">
-            <thead class="table-success">
-              <tr>
-                <th>No</th><th>Nama</th><th>NIM</th><th>Jurusan</th><th>Angkatan</th><th>No. HP</th><th>Tanggal Daftar</th><th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              <!-- Ubah p.anggota.nama menjadi p.anggotaPendaftar.nama -->
-<% pendaftar.forEach(function(p, i) { %>
-    <tr>
-      <td><%= i + 1 %></td>
-      <!-- ✅ PENTING: Gunakan nama alias yang baru -->
-      <td><strong><%= p.anggotaDataPendaftar ? p.anggotaDataPendaftar.nama : 'Data Kosong' %></strong></td>
-      <td><%= p.anggotaDataPendaftar ? p.anggotaDataPendaftar.nim : '-' %></td>
-      <td><%= p.anggotaDataPendaftar ? p.anggotaDataPendaftar.jurusan : '-' %></td>
-      <td><%= p.anggotaDataPendaftar ? p.anggotaDataPendaftar.angkatan : '-' %></td>
-      <td><%= p.anggotaDataPendaftar ? p.anggotaDataPendaftar.no_hp : '-' %></td>
-      <td><%= new Date(p.tanggal_daftar).toLocaleString('id-ID') %></td>
-      <td><span class="badge bg-success"><%= p.status %></span></td>
-    </tr>
-    <% }) %>
-            </tbody>
-          </table>
+          <% if (_adaSyarat) { %>
+            <div class="btn-group btn-group-sm mb-3" role="group" aria-label="Filter status persyaratan">
+              <button type="button" class="btn btn-success filter-status" data-filter="semua">Semua (<%= ringkasan.total %>)</button>
+              <button type="button" class="btn btn-outline-success filter-status" data-filter="lengkap">Sudah lengkap (<%= ringkasan.lengkap %>)</button>
+              <button type="button" class="btn btn-outline-warning filter-status" data-filter="belum">Belum lengkap (<%= ringkasan.belum %>)</button>
+            </div>
+          <% } %>
+
+          <div class="table-responsive">
+            <table class="table table-striped table-hover align-middle">
+              <thead class="table-success">
+                <tr>
+                  <th>No</th><th>Nama</th><th>NIM</th><th>Fakultas</th><th>Jurusan</th><th>Angkatan</th><th>No. HP</th>
+                  <% if (_kejuaraan) { %><th>Kategori</th><% } %>
+                  <% if (_adaSyarat) { %><th>Persyaratan</th><% } %>
+                  <th class="text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% pendaftar.forEach(function(p) { %>
+                  <tr class="baris-pendaftar" data-status="<%= p.lengkap ? 'lengkap' : 'belum' %>">
+                    <td><%= p.no %></td>
+                    <td>
+                      <strong><%= p.nama %></strong>
+                      <div class="small text-muted">Daftar: <%= new Date(p.tanggal_daftar).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) %></div>
+                    </td>
+                    <td><%= p.nim %></td>
+                    <td><%= p.fakultas %></td>
+                    <td><%= p.jurusan %></td>
+                    <td><%= p.angkatan %></td>
+                    <td><%= p.no_hp %></td>
+                    <% if (_kejuaraan) { %><td><%= p.kategori %></td><% } %>
+                    <% if (_adaSyarat) { %>
+                      <td>
+                        <span class="badge <%= p.lengkap ? 'bg-success' : (p.terkumpul === 0 ? 'bg-danger' : 'bg-warning text-dark') %>"><%= p.statusTeks %></span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary ms-1 py-0" data-bs-toggle="collapse" data-bs-target="#detail-<%= p.no %>" aria-expanded="false">
+                          <i class="bi bi-chevron-down"></i> Detail
+                        </button>
+                      </td>
+                    <% } %>
+                    <td class="text-center">
+                      <form action="/kegiatan/admin/pendaftaran/<%= kegiatan.id_kegiatan %>/hapus/<%= p.id_pendaftaran %>?_method=DELETE" method="POST" class="d-inline"
+                            onsubmit="return confirm('Hapus pendaftar ini? Berkas persyaratannya ikut terhapus dan anggota bisa mendaftar lagi.')">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <button type="submit" class="btn btn-sm btn-danger" title="Hapus pendaftar"><i class="bi bi-trash"></i></button>
+                      </form>
+                    </td>
+                  </tr>
+                  <% if (_adaSyarat) { %>
+                    <tr class="collapse baris-detail" id="detail-<%= p.no %>" data-status="<%= p.lengkap ? 'lengkap' : 'belum' %>">
+                      <td colspan="<%= _kolom %>" class="bg-light">
+                        <div class="p-2">
+                          <div class="small fw-bold text-success mb-2">Persyaratan <%= p.nama %></div>
+                          <ul class="list-group">
+                            <% p.item.forEach(function(x) { %>
+                              <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+                                <span>
+                                  <% if (x.terkumpul) { %>
+                                    <i class="bi bi-check-circle-fill text-success me-2"></i>
+                                  <% } else { %>
+                                    <i class="bi bi-x-circle-fill text-danger me-2"></i>
+                                  <% } %>
+                                  <%= x.nama %>
+                                  <% if (x.terkumpul && x.tanggal) { %>
+                                    <span class="small text-muted ms-2"><%= new Date(x.tanggal).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) %></span>
+                                  <% } %>
+                                </span>
+                                <span>
+                                  <% if (x.adaFile) { %>
+                                    <a href="/kegiatan/berkas/<%= x.id_pengumpulan %>" class="btn btn-sm btn-outline-success"><i class="bi bi-download me-1"></i>Unduh berkas</a>
+                                  <% } else if (x.link) { %>
+                                    <a href="<%= x.link %>" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary"><i class="bi bi-box-arrow-up-right me-1"></i>Buka link</a>
+                                  <% } else { %>
+                                    <span class="badge bg-secondary">Belum dikumpulkan</span>
+                                  <% } %>
+                                </span>
+                              </li>
+                            <% }) %>
+                          </ul>
+                        </div>
+                      </td>
+                    </tr>
+                  <% } %>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
         <% } else { %>
           <div class="text-center py-5">
-            <i class="bi bi-inbox display-1 text-muted"></i>
-            <h5 class="mt-3 text-muted">Belum ada pendaftar</h5>
+            <h5 class="text-muted">Belum ada pendaftar</h5>
           </div>
         <% } %>
       </div>
     </div>
   </div>
+
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    // Filter status persyaratan (baris data dan baris detailnya disembunyikan bersama)
+    (function () {
+      var tombol = document.querySelectorAll('.filter-status');
+      if (!tombol.length) return;
+      var warna = { semua: 'success', lengkap: 'success', belum: 'warning' };
+      for (var i = 0; i < tombol.length; i++) {
+        tombol[i].addEventListener('click', function () {
+          var f = this.getAttribute('data-filter');
+          for (var j = 0; j < tombol.length; j++) {
+            var k = tombol[j].getAttribute('data-filter');
+            tombol[j].classList.remove('btn-success', 'btn-warning', 'btn-outline-success', 'btn-outline-warning');
+            tombol[j].classList.add(k === f ? 'btn-' + warna[k] : 'btn-outline-' + warna[k]);
+          }
+          var baris = document.querySelectorAll('.baris-pendaftar, .baris-detail');
+          for (var n = 0; n < baris.length; n++) {
+            var cocok = f === 'semua' || baris[n].getAttribute('data-status') === f;
+            baris[n].classList.toggle('d-none', !cocok);
+          }
+        });
+      }
+    })();
+  </script>
 </body>
 </html>
