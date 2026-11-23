@@ -12,6 +12,8 @@ const PRIVATE_ROOT = DATA_ROOT
   ? path.join(DATA_ROOT, 'private_uploads')
   : path.join(__dirname, '..', 'private_uploads');
   
+  const MB = 1024 * 1024;
+
 const TYPES = {
   image: {
     exts: ['.jpg', '.jpeg', '.png'],
