@@ -11,7 +11,7 @@ const { Op } = require('sequelize');
 const Kegiatan = require('./models/Kegiatan');
 const { checkAuth, checkMemberAuth } = require('./middleware/auth');
 const { csrfProtection } = require('./middleware/csrf');
-const { globalLimiter, authLimiter, registerLimiter, submitLimiter } = require('./middleware/rateLimiter');
+const { globalLimiter, authLimiter, registerLimiter, submitLimiter } = require('./middleware/ratelimiter');
 
 const app = express();
 
@@ -75,10 +75,18 @@ app.use(helmet({
 // ------------------------------------------------------------
 // 3. File statis (sebelum limiter, session, dan logging agar ringan)
 // ------------------------------------------------------------
+// File upload yang disimpan di disk permanen (hanya aktif jika UPLOAD_DIR diisi)
+if (process.env.UPLOAD_DIR) {
+  app.use('/uploads', express.static(path.join(process.env.UPLOAD_DIR, 'public_uploads'), {
+    dotfiles: 'ignore',
+    maxAge: isProd ? '1d' : 0,
+  }));
+}
 app.use(express.static(path.join(__dirname, 'public'), {
   dotfiles: 'ignore',
   maxAge: isProd ? '1d' : 0,
 }));
+
 // Browser selalu meminta favicon; jawab singkat tanpa membuat session
 app.get('/favicon.ico', (req, res) => res.status(204).end());
 
