@@ -1,8 +1,6 @@
-const Admin = require('../models/Admin');
-const Anggota = require('../models/Anggota');
+const { Op } = require('sequelize');
+const User = require('../models/User');
 const Kegiatan = require('../models/Kegiatan');
-const Pendaftaran = require('../models/Pendaftaran');
-const JadwalLatihan = require('../models/JadwalLatihan');
 const Prestasi = require('../models/Prestasi');
 const bcrypt = require('bcryptjs');
 const { startSession, endSession } = require('../middleware/auth');
@@ -73,7 +71,7 @@ exports.postLogin = async (req, res) => {
     }
 
     const inputValid = username.length > 0 && username.length <= 100 && password.length > 0 && password.length <= 128;
-    const admin = inputValid ? await Admin.findOne({ where: { username } }) : null;
+    const admin = inputValid ? await User.findOne({ where: { username, role: 'admin' } }) : null;
 
     // bcrypt SELALU dijalankan (hash palsu bila username tidak ada) agar waktu respons seragam
     const hash = admin && admin.password ? admin.password : DUMMY_HASH;
@@ -92,7 +90,7 @@ exports.postLogin = async (req, res) => {
     // Buat ID sesi baru saat login (mencegah session fixation) dan simpan sebelum redirect
     await startSession(req, {
       adminLoggedIn: true,
-      adminId: admin.id_admin,
+      adminId: admin.id_user,
       adminUsername: admin.username,
     });
 
@@ -112,10 +110,10 @@ exports.getDashboard = async (req, res) => {
     const [jumlahAnggota, jumlahKegiatan, jumlahPendaftaran, jumlahJadwal, jumlahPrestasi] =
       await withTimeout(
         Promise.all([
-          Anggota.count(),
-          Kegiatan.count(),
-          Pendaftaran.count({ where: { status: 'Pending' } }),
-          JadwalLatihan.count(),
+          User.count({ where: { role: 'anggota' } }),
+          Kegiatan.count({ where: { tipe: { [Op.ne]: 'latihan' } } }),
+          User.count({ where: { role: 'pengunjung', status: 'Pending' } }),
+          Kegiatan.count({ where: { tipe: 'latihan' } }),
           Prestasi.count(),
         ]),
         10000

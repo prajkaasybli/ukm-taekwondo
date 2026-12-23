@@ -3,36 +3,28 @@ require('dotenv').config();
 const app = require('./app');
 const sequelize = require('./config/database');
 
-
-// 1. Import Semua Model
-const Anggota = require('./models/Anggota');
-const Prestasi = require('./models/Prestasi');
-const StrukturOrganisasi = require('./models/StrukturOrganisasi');
-const PendaftaranKegiatan = require('./models/PendaftaranKegiatan'); // ✅ Tambahkan ini
+// 1. Import Model
+const User = require('./models/User');
 const Kegiatan = require('./models/Kegiatan');
+const Prestasi = require('./models/Prestasi');
 
-// 1. StrukturOrganisasi ↔ Anggota
-StrukturOrganisasi.belongsTo(Anggota, { foreignKey: 'id_anggota', as: 'anggotaStruktur' });
-Anggota.hasOne(StrukturOrganisasi, { foreignKey: 'id_anggota', as: 'jabatan' }); // ✅ WAJIB ADA INI!
+// 2. Relasi
+// Admin (user) membuat banyak kegiatan dan jadwal latihan
+User.hasMany(Kegiatan, { foreignKey: 'id_user', as: 'kegiatanDibuat' });
+Kegiatan.belongsTo(User, { foreignKey: 'id_user', as: 'pembuat' });
 
-// 2. Prestasi ↔ Anggota (PAKAI ALIAS INI SAJA)
-Prestasi.belongsTo(Anggota, { foreignKey: 'id_anggota', as: 'anggotaDataPrestasi' });
-
-// 3. PendaftaranKegiatan ↔ Anggota
-PendaftaranKegiatan.belongsTo(Anggota, { foreignKey: 'id_anggota', as: 'anggotaDataPendaftar' });
-
-// 4. PendaftaranKegiatan ↔ Kegiatan
-PendaftaranKegiatan.belongsTo(Kegiatan, { foreignKey: 'id_kegiatan', as: 'kegiatanDetail' });
-
+// Anggota (user) punya banyak prestasi
+User.hasMany(Prestasi, { foreignKey: 'id_user', as: 'daftarPrestasi' });
+Prestasi.belongsTo(User, { foreignKey: 'id_user', as: 'peraih' });
 
 // 3. Jalankan Server
 const PORT = process.env.PORT || 3000;
 
 const startServer = async () => {
   try {
-    // Sinkronisasi database (alter: true hanya untuk development)
-    await sequelize.sync({ alter: process.env.NODE_ENV === 'development' });
-    console.log('✅ Database synchronized successfully');
+    // Hanya cek koneksi. Struktur tabel diatur oleh migrasi.js, bukan sequelize.sync
+    await sequelize.authenticate();
+    console.log('✅ Database connected');
 
     app.listen(PORT, () => {
       console.log(`🚀 Server running on http://localhost:${PORT}`);

@@ -1,8 +1,7 @@
 const { fn, col } = require('sequelize');
-const Anggota = require('../models/Anggota');
+const User = require('../models/User');
+const Kegiatan = require('../models/Kegiatan');
 const Prestasi = require('../models/Prestasi');
-const Pendaftaran = require('../models/Pendaftaran');
-const StrukturOrganisasi = require('../models/StrukturOrganisasi');
 const { removeUploadedFiles, deleteStoredFile } = require('../middleware/upload');
 const { buildXlsx } = require('../utils/xlsx');
 
@@ -22,6 +21,11 @@ function parseId(value) {
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 
+// View masih memakai nama id_anggota, jadi id_user disalin ke nama itu
+const keAnggota = (u) => ({ ...u.toJSON(), id_anggota: u.id_user });
+const jabatanDari = (u) => (u.jabatan ? { jabatan: u.jabatan, periode: u.periode, foto: u.foto_pengurus } : null);
+const cariAnggota = (id) => (id ? User.findOne({ where: { id_user: id, role: 'anggota' } }) : null);
+
 // Alamat foto untuk halaman publik. Foto pengurus ada di uploads/struktur, foto anggota di uploads/anggota.
 // Foto bawaan / kosong memakai gambar bawaan lama (uploads/struktur/default.png).
 const ADA_FOTO = (f) => !!f && f !== 'default.png';
@@ -34,13 +38,13 @@ function fotoUrl(struktur, anggota) {
 // Jumlah prestasi yang SUDAH DISETUJUI per anggota: { id_anggota: jumlah }
 async function jumlahKejuaraan() {
   const rows = await Prestasi.findAll({
-    attributes: ['id_anggota', [fn('COUNT', col('id_prestasi')), 'total']],
+    attributes: ['id_user', [fn('COUNT', col('id_prestasi')), 'total']],
     where: { status: 'approved' },
-    group: ['id_anggota'],
+    group: ['id_user'],
     raw: true,
   });
   const peta = {};
-  rows.forEach((r) => { peta[r.id_anggota] = Number(r.total) || 0; });
+  rows.forEach((r) => { peta[r.id_user] = Number(r.total) || 0; });
   return peta;
 }
 
@@ -100,16 +104,10 @@ function parseAnggotaInput(body, { withNim }) {
 exports.getAnggotaPublic = async (req, res, next) => {
   try {
     const [anggota, jumlah] = await Promise.all([
-      Anggota.findAll({
-        where: { status: 'Aktif' },
+      User.findAll({
+        where: { role: 'anggota', status: 'Aktif' },
         // Data pribadi tidak diambil untuk halaman publik
-        attributes: { exclude: ['password', 'email', 'no_hp'] },
-        include: [{
-          model: StrukturOrganisasi,
-          as: 'jabatan',
-          attributes: ['foto', 'jabatan', 'periode'],
-          required: false,
-        }],
+        attributes: { exclude: ['password', 'email', 'no_hp', 'username', 'nim'] },
         order: [['nama', 'ASC']],
       }),
       jumlahKejuaraan(),
@@ -120,8 +118,8 @@ exports.getAnggotaPublic = async (req, res, next) => {
     const anggotaBiasa = [];
 
     anggota.forEach((a) => {
-      const data = a.toJSON();
-      const strukturData = data.jabatan;
+      const data = keAnggota(a);
+      const strukturData = jabatanDari(a);
 
       const anggotaData = {
         ...data,
@@ -129,7 +127,7 @@ exports.getAnggotaPublic = async (req, res, next) => {
         fotoUrl: fotoUrl(strukturData, data),
         jabatan: strukturData ? strukturData.jabatan : null,
         periode: strukturData ? strukturData.periode : null,
-        jumlahKejuaraan: jumlah[data.id_anggota] || 0,
+        jumlahKejuaraan: jumlah[data.id_user] || 0,
       };
 
       if (strukturData && strukturData.jabatan) pengurus.push(anggotaData);
@@ -149,21 +147,15 @@ exports.getProfilPublic = async (req, res, next) => {
     const id = parseId(req.params.id);
     if (!id) return next(); // lanjut ke halaman 404
 
-    const anggota = await Anggota.findOne({
-      where: { id_anggota: id, status: 'Aktif' }, // sama seperti direktori: hanya anggota aktif
+    const anggota = await User.findOne({
+      where: { id_user: id, role: 'anggota', status: 'Aktif' }, // hanya anggota aktif
       // Hanya data yang memang tampil di direktori (tanpa NIM, email, nomor HP, password)
-      attributes: ['id_anggota', 'nama', 'jurusan', 'angkatan', 'sabuk', 'foto'],
-      include: [{
-        model: StrukturOrganisasi,
-        as: 'jabatan',
-        attributes: ['foto', 'jabatan', 'periode'],
-        required: false,
-      }],
+      attributes: ['id_user', 'nama', 'jurusan', 'angkatan', 'sabuk', 'foto', 'jabatan', 'periode', 'foto_pengurus'],
     });
     if (!anggota) return next();
 
     const daftar = await Prestasi.findAll({
-      where: { id_anggota: id, status: 'approved' },
+      where: { id_user: id, status: 'approved' },
       order: [['tahun', 'DESC'], ['id_prestasi', 'DESC']],
     });
 
@@ -175,8 +167,8 @@ exports.getProfilPublic = async (req, res, next) => {
     });
     const hitung = (juara) => prestasi.filter((p) => p.juara === juara).length;
 
-    const data = anggota.toJSON();
-    const struktur = data.jabatan;
+    const data = keAnggota(anggota);
+    const struktur = jabatanDari(anggota);
     res.render('public/anggota-profil', {
       title: `Profil ${data.nama}`,
       anggota: {
@@ -202,10 +194,12 @@ exports.getProfilPublic = async (req, res, next) => {
 // Admin: GET /anggota/admin
 exports.getAnggotaAdmin = async (req, res, next) => {
   try {
-    const anggota = await Anggota.findAll({
+    const rows = await User.findAll({
+      where: { role: 'anggota' },
       attributes: { exclude: ['password'] }, // hash password tidak perlu sampai ke view
       order: [['created_at', 'DESC']],
     });
+    const anggota = rows.map(keAnggota);
     res.render('admin/anggota/index', { title: 'Kelola Anggota', anggota });
   } catch (err) {
     console.error('Error getAnggotaAdmin:', err);
@@ -226,11 +220,15 @@ exports.addAnggota = async (req, res) => {
     const { data, error } = parseAnggotaInput(req.body, { withNim: true });
     if (error) return gagal(error);
 
-    if (await Anggota.findOne({ where: { nim: data.nim } })) return gagal('NIM sudah terdaftar');
+    const lama = await User.findOne({ where: { nim: data.nim } });
+    if (lama && lama.role !== 'pengunjung') return gagal('NIM sudah terdaftar');
 
     data.foto = req.file ? req.file.filename : 'default.png';
+    data.role = 'anggota';
 
-    await Anggota.create(data);
+    // NIM yang masih berstatus pendaftar cukup dinaikkan jadi anggota
+    if (lama) await lama.update(data);
+    else await User.create(data);
     tersimpan = true;
 
     req.flash('success_msg', '✅ Anggota berhasil ditambahkan!');
@@ -250,7 +248,7 @@ exports.updateAnggota = async (req, res) => {
   const id = parseId(req.params.id);
   let tersimpan = false;
   try {
-    const anggota = id ? await Anggota.findByPk(id) : null;
+    const anggota = await cariAnggota(id);
     if (!anggota) {
       await removeUploadedFiles(req);
       req.flash('error_msg', '❌ Anggota tidak ditemukan');
@@ -288,21 +286,26 @@ exports.updateAnggota = async (req, res) => {
 exports.deleteAnggota = async (req, res) => {
   try {
     const id = parseId(req.params.id);
-    const anggota = id ? await Anggota.findByPk(id) : null;
+    const anggota = await cariAnggota(id);
     if (!anggota) {
       req.flash('error_msg', '❌ Anggota tidak ditemukan');
       return res.redirect('/anggota/admin');
     }
 
-    const { foto, nim } = anggota;
+    const { foto } = anggota;
 
-    // Catatan pendaftarannya ikut dihapus dalam satu transaksi. Tanpa ini, catatan lama (NIM yang sama)
-    // tertinggal dan orang yang sama tidak bisa mendaftar ulang. Jika penghapusan anggota gagal
-    // (mis. masih punya prestasi), semuanya dibatalkan dan catatan pendaftaran tetap utuh.
-    await Anggota.sequelize.transaction(async (t) => {
-      await Pendaftaran.destroy({ where: { nim }, transaction: t });
-      await anggota.destroy({ transaction: t });
-    });
+    // Peserta disimpan sebagai JSON (tanpa foreign key), jadi pemeriksaannya dilakukan di sini
+    const [jumlahPrestasi, kegiatan] = await Promise.all([
+      Prestasi.count({ where: { id_user: id } }),
+      Kegiatan.findAll({ attributes: ['peserta'] }),
+    ]);
+    const ikutKegiatan = kegiatan.some((k) => k.peserta.some((p) => p.id_user === id));
+    if (jumlahPrestasi || ikutKegiatan || anggota.jabatan) {
+      req.flash('error_msg', '❌ Anggota masih memiliki data terkait (prestasi, pendaftaran kegiatan, atau jabatan). Ubah statusnya menjadi Nonaktif sebagai gantinya.');
+      return res.redirect('/anggota/admin');
+    }
+
+    await anggota.destroy();
 
     // File fisik dihapus SETELAH data berhasil dihapus
     if (foto && foto !== 'default.png') await deleteStoredFile(FOTO_DIR, foto);
@@ -311,10 +314,7 @@ exports.deleteAnggota = async (req, res) => {
     return res.redirect('/anggota/admin');
   } catch (err) {
     console.error('Delete anggota error:', err);
-    // Anggota yang sudah punya prestasi, pendaftaran kegiatan, atau jabatan tidak bisa dihapus
-    req.flash('error_msg', err && err.name === 'SequelizeForeignKeyConstraintError'
-      ? '❌ Anggota masih memiliki data terkait (prestasi, pendaftaran kegiatan, atau jabatan). Ubah statusnya menjadi Nonaktif sebagai gantinya.'
-      : '❌ Gagal menghapus data');
+    req.flash('error_msg', '❌ Gagal menghapus data');
     return res.redirect('/anggota/admin');
   }
 };
@@ -324,9 +324,9 @@ exports.deleteAnggota = async (req, res) => {
 exports.exportAnggota = async (req, res, next) => {
   try {
     const status = str(req.query.status);
-    const where = STATUS_VALID.includes(status) ? { status } : {};
+    const where = { role: 'anggota', ...(STATUS_VALID.includes(status) && { status }) };
 
-    const anggota = await Anggota.findAll({
+    const anggota = await User.findAll({
       where,
       // Hanya kolom yang dibutuhkan: email dan hash password tidak ikut diekspor
       attributes: ['nama', 'nim', 'jurusan', 'angkatan', 'sabuk', 'no_hp', 'status'],

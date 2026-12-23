@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
-const Anggota = require('../models/Anggota');
+const User = require('../models/User');
 const { startSession, endSession, checkNotMemberAuth } = require('../middleware/auth');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -31,7 +31,7 @@ router.post('/login', async (req, res) => {
     const password = str(req.body.password);
 
     const inputValid = EMAIL_RE.test(email) && email.length <= 254 && password.length > 0 && password.length <= 128;
-    const anggota = inputValid ? await Anggota.findOne({ where: { email } }) : null;
+    const anggota = inputValid ? await User.findOne({ where: { email, role: 'anggota' } }) : null;
 
     // bcrypt SELALU dijalankan (pakai hash palsu bila akun tidak ada) agar waktu respons seragam
     const hash = anggota && anggota.password ? anggota.password : DUMMY_HASH;
@@ -45,7 +45,7 @@ router.post('/login', async (req, res) => {
 
     // Buat ID sesi baru saat login (mencegah session fixation)
     await startSession(req, {
-      anggotaId: anggota.id_anggota,
+      anggotaId: anggota.id_user,
       anggotaNama: anggota.nama,
       anggotaEmail: anggota.email,
       isLoggedIn: true,
@@ -88,7 +88,7 @@ router.post('/register', async (req, res) => {
     if (password !== confirmPassword) return gagal('❌ Password tidak cocok!');
 
     // Cek apakah NIM terdaftar di database anggota
-    const anggota = await Anggota.findOne({ where: { nim } });
+    const anggota = await User.findOne({ where: { nim, role: 'anggota' } });
     if (!anggota) return gagal('❌ NIM tidak terdaftar. Anda bukan anggota UKM Taekwondo.');
 
     // Cek apakah anggota ini sudah punya akun
@@ -98,15 +98,15 @@ router.post('/register', async (req, res) => {
     }
 
     // Email tidak boleh dipakai akun lain (jika ganda, login bisa tertukar ke akun orang lain)
-    const emailDipakai = await Anggota.findOne({ where: { email } });
+    const emailDipakai = await User.findOne({ where: { email } });
     if (emailDipakai) return gagal('❌ Email ini sudah digunakan oleh akun lain.');
 
     const hashedPassword = await bcrypt.hash(password, BCRYPT_COST);
 
     // Update hanya jika akun BELUM punya email. Dua pendaftaran bersamaan tidak bisa saling menimpa.
-    const [jumlahUpdate] = await Anggota.update(
+    const [jumlahUpdate] = await User.update(
       { email, password: hashedPassword },
-      { where: { id_anggota: anggota.id_anggota, email: { [Op.or]: [null, ''] } } }
+      { where: { id_user: anggota.id_user, email: { [Op.or]: [null, ''] } } }
     );
     if (!jumlahUpdate) {
       req.flash('error_msg', '❌ Anggota dengan NIM ini sudah memiliki akun. Silakan login.');

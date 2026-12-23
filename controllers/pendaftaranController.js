@@ -1,5 +1,5 @@
-const Pendaftaran = require('../models/Pendaftaran');
-const Anggota = require('../models/Anggota');
+const { Op } = require('sequelize');
+const User = require('../models/User');
 
 const FILTER_VALID = ['Pending', 'Approved', 'Rejected', 'all'];
 const BERHASIL_TTL_MS = 30 * 60 * 1000; // halaman "pendaftaran terkirim" bisa dibuka ulang selama 30 menit
@@ -79,21 +79,13 @@ exports.submitPendaftaran = async (req, res) => {
     if (sabuk.length > 30) return gagal('Pilihan sabuk tidak valid');
     if (!no_hp) return gagal('Nomor HP tidak valid. Contoh: 081234567890');
 
-    const [sudahDaftar, sudahAnggota] = await Promise.all([
-      Pendaftaran.findOne({ where: { nim } }),
-      Anggota.findOne({ where: { nim } }),
-    ]);
-    if (sudahAnggota) return gagal(PESAN_NIM_ADA);
-    if (sudahDaftar) {
-      // Catatan "Approved" tetapi anggotanya sudah tidak ada = anggota itu dihapus admin. Catatan lama itu
-      // sudah basi dan tidak boleh menghalangi pendaftaran ulang, jadi dibersihkan.
-      // Yang masih Pending / sudah Rejected tetap dianggap terdaftar.
-      if (sudahDaftar.status !== 'Approved') return gagal(PESAN_NIM_ADA);
-      await sudahDaftar.destroy();
-    }
+    // Satu NIM = satu baris user (anggota, pending, maupun ditolak)
+    if (await User.findOne({ where: { nim } })) return gagal(PESAN_NIM_ADA);
 
-    await Pendaftaran.create({
+    await User.create({
       nama, nim, jurusan, angkatan, sabuk, no_hp,
+      role: 'pengunjung',
+      status: 'Pending',
       // Tanggal hari ini menurut WIB (toISOString memakai UTC, pukul 00.00-07.00 WIB masih "kemarin")
       tanggal_daftar: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }),
     });
@@ -137,15 +129,23 @@ exports.getBerhasil = (req, res) => {
 exports.getPendaftaranAdmin = async (req, res, next) => {
   try {
     const filter = FILTER_VALID.includes(str(req.query.filter)) ? str(req.query.filter) : 'Pending';
-    const where = filter === 'all' ? {} : { status: filter };
-    const rows = await Pendaftaran.findAll({
+    // Approved = sudah jadi anggota dan dulu mendaftar lewat form (punya tanggal_daftar)
+    const kondisi = {
+      Pending: { role: 'pengunjung', status: 'Pending' },
+      Rejected: { role: 'pengunjung', status: 'Rejected' },
+      Approved: { role: 'anggota', tanggal_daftar: { [Op.ne]: null } },
+    };
+    const where = filter === 'all' ? { [Op.or]: Object.values(kondisi) } : kondisi[filter];
+    const rows = await User.findAll({
       where,
-      order: [['tanggal_daftar', 'DESC'], ['id_pendaftaran', 'DESC']],
+      attributes: { exclude: ['password'] },
+      order: [['tanggal_daftar', 'DESC'], ['id_user', 'DESC']],
     });
 
     const grup = linkGrup();
     const pendaftaran = rows.map((r) => {
-      const p = r.toJSON();
+      const p = { ...r.toJSON(), id_pendaftaran: r.id_user };
+      if (r.role === 'anggota') p.status = 'Approved';
       // Untuk yang sudah disetujui, tombol WhatsApp sekaligus berisi pesan + link grup
       const pesan = p.status === 'Approved' && grup
         ? `Halo ${p.nama}, pendaftaran Anda di UKM Taekwondo UPNVJ sudah disetujui. Silakan gabung grup UKM lewat link ini: ${grup}`
@@ -174,43 +174,20 @@ exports.verifyPendaftaran = async (req, res) => {
       return kembali();
     }
 
-    const pendaftar = id ? await Pendaftaran.findByPk(id) : null;
+    const pendaftar = id ? await User.findByPk(id) : null;
     if (!pendaftar) {
       req.flash('error_msg', 'Pendaftar tidak ditemukan');
       return kembali();
     }
 
-    // Hanya yang masih Pending yang bisa diproses (mencegah approve ganda = anggota ganda)
-    if (pendaftar.status !== 'Pending') {
-      req.flash('error_msg', 'Pendaftar ini sudah diproses');
-      return kembali();
-    }
+    // Persetujuan cukup mengubah role. Syarat di where mencegah diproses dua kali.
+    const perubahan = action === 'approve'
+      ? { role: 'anggota', status: 'Aktif', foto: 'default.png' }
+      : { status: 'Rejected' };
+    const [jumlah] = await User.update(perubahan, { where: { id_user: id, role: 'pengunjung', status: 'Pending' } });
 
-    if (action === 'approve') {
-      const sudahAda = await Anggota.findOne({ where: { nim: pendaftar.nim } });
-      if (sudahAda) {
-        req.flash('error_msg', 'NIM ini sudah ada di daftar anggota. Periksa data anggota, atau tolak pendaftaran ini.');
-        return kembali();
-      }
-
-      // Anggota dibuat + status pendaftaran diubah dalam satu transaksi: keduanya berhasil atau keduanya batal
-      await Pendaftaran.sequelize.transaction(async (t) => {
-        await Anggota.create({
-          nama: pendaftar.nama,
-          nim: pendaftar.nim,
-          jurusan: pendaftar.jurusan,
-          angkatan: pendaftar.angkatan,
-          sabuk: pendaftar.sabuk,
-          no_hp: pendaftar.no_hp, // sebelumnya tidak ikut disalin, sehingga nomor HP anggota kosong
-          status: 'Aktif',
-        }, { transaction: t });
-        await pendaftar.update({ status: 'Approved' }, { transaction: t });
-      });
-      req.flash('success_msg', 'Pendaftar disetujui & masuk ke daftar anggota!');
-    } else {
-      await pendaftar.update({ status: 'Rejected' });
-      req.flash('success_msg', 'Pendaftar ditolak');
-    }
+    if (!jumlah) req.flash('error_msg', 'Pendaftar ini sudah diproses');
+    else req.flash('success_msg', action === 'approve' ? 'Pendaftar disetujui & masuk ke daftar anggota!' : 'Pendaftar ditolak');
     return kembali();
   } catch (err) {
     console.error('Verify pendaftaran error:', err);

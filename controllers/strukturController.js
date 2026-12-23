@@ -1,12 +1,11 @@
-const StrukturOrganisasi = require('../models/StrukturOrganisasi');
-const Anggota = require('../models/Anggota');
+const { Op } = require('sequelize');
+const User = require('../models/User');
 const { removeUploadedFiles, deleteStoredFile } = require('../middleware/upload');
 const { buildXlsx } = require('../utils/xlsx');
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const FOTO_DIR = 'struktur';
 const DEFAULT_FOTO = 'default.png';
-const ALIAS = 'anggotaStruktur'; // nama relasi StrukturOrganisasi -> Anggota (sama dengan kode lama)
 
 // Urutan jabatan dari yang paling atas. Sama dengan urutan di halaman Direktori Anggota.
 // Jabatan yang tidak ada di daftar ini ditaruh paling bawah (diurutkan abjad).
@@ -51,6 +50,27 @@ function parseId(value) {
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 
+// Pengurus = user yang kolom jabatannya terisi. Bentuk datanya disamakan dengan yang dipakai view.
+const kePengurus = (u) => ({
+  id_struktur: u.id_user,
+  id_anggota: u.id_user,
+  jabatan: u.jabatan,
+  periode: u.periode,
+  foto: u.foto_pengurus || DEFAULT_FOTO,
+  anggotaStruktur: u,
+});
+
+async function daftarPengurus(where = {}) {
+  const rows = await User.findAll({
+    where: { jabatan: { [Op.ne]: null }, ...where },
+    attributes: { exclude: ['password', 'email'] },
+  });
+  return urutkanPengurus(rows.map(kePengurus));
+}
+
+const cariPengurus = (id) => (id ? User.findOne({ where: { id_user: id, jabatan: { [Op.ne]: null } } }) : null);
+const KOSONG = { jabatan: null, periode: null, foto_pengurus: null };
+
 // Validasi jabatan dan periode dari form
 function parseStrukturInput(body) {
   const jabatan = str(body.jabatan);
@@ -60,50 +80,23 @@ function parseStrukturInput(body) {
   return { data: { jabatan, periode } };
 }
 
-// id_anggota dari form:
-//  - tidak dikirim sama sekali -> provided: false (saat edit, nilai lama tidak diubah)
-//  - kosong ("")               -> id: null (pengurus belum dikaitkan dengan anggota)
-//  - angka                     -> harus benar-benar ada di tabel anggota
+// id_anggota dari form sekarang wajib: jabatan menempel pada data user
 async function resolveAnggota(raw) {
-  if (raw === undefined) return { provided: false };
-  if (raw === '' || raw === null) return { provided: true, id: null };
-  if (typeof raw !== 'string') return { error: 'Anggota tidak valid' };
-  const id = parseId(raw.trim());
-  if (!id) return { error: 'Anggota tidak valid' };
-  const anggota = await Anggota.findByPk(id);
+  const id = parseId(str(raw));
+  if (!id) return { error: 'Pilih anggota yang menjabat' };
+  const anggota = await User.findOne({ where: { id_user: id, role: 'anggota' } });
   if (!anggota) return { error: 'Anggota tidak ditemukan' };
-  return { provided: true, id };
+  return { anggota };
 }
 
 // Anggota aktif untuk pilihan di form tambah/edit (hash password dan email tidak diambil)
-const daftarAnggotaAktif = () =>
-  Anggota.findAll({
-    where: { status: 'Aktif' },
-    attributes: { exclude: ['password', 'email', 'no_hp'] },
+const daftarAnggotaAktif = async () => {
+  const rows = await User.findAll({
+    where: { role: 'anggota', status: 'Aktif' },
+    attributes: ['id_user', 'nama', 'nim'],
     order: [['nama', 'ASC']],
   });
-
-// ============================================
-// PUBLIC
-// ============================================
-
-// GET /struktur
-exports.getStrukturPublic = async (req, res, next) => {
-  try {
-    const rows = await StrukturOrganisasi.findAll({
-      include: [{
-        model: Anggota,
-        as: ALIAS,
-        // NIM dan data pribadi lain tidak diambil untuk halaman publik
-        attributes: ['id_anggota', 'nama', 'jurusan', 'angkatan', 'sabuk'],
-        required: false,
-      }],
-    });
-    res.render('public/struktur', { title: 'Struktur Organisasi', pengurus: urutkanPengurus(rows) });
-  } catch (err) {
-    console.error('Error getStrukturPublic:', err);
-    next(err);
-  }
+  return rows.map((u) => ({ id_anggota: u.id_user, nama: u.nama, nim: u.nim }));
 };
 
 // ============================================
@@ -113,10 +106,7 @@ exports.getStrukturPublic = async (req, res, next) => {
 // GET /struktur/admin
 exports.getStrukturAdmin = async (req, res, next) => {
   try {
-    const rows = await StrukturOrganisasi.findAll({
-      include: [{ model: Anggota, as: ALIAS, attributes: ['nama', 'nim'], required: false }],
-    });
-    const pengurus = urutkanPengurus(rows);
+    const pengurus = await daftarPengurus();
     // Daftar periode (terbaru dulu) untuk pilihan Export Excel
     const periodeList = [...new Set(pengurus.map((p) => p.periode).filter(Boolean))];
     res.render('admin/struktur/index', { title: 'Kelola Pengurus', pengurus, periodeList });
@@ -133,19 +123,8 @@ exports.exportStruktur = async (req, res, next) => {
     const periode = str(req.query.periode);
     const where = periode && periode.length <= 20 ? { periode } : {};
 
-    const rows = await StrukturOrganisasi.findAll({
-      where,
-      include: [{
-        model: Anggota,
-        as: ALIAS,
-        // Hanya kolom yang dibutuhkan: email dan hash password tidak ikut diekspor
-        attributes: ['nama', 'nim', 'jurusan', 'angkatan', 'no_hp'],
-        required: false,
-      }],
-    });
-
-    const data = urutkanPengurus(rows).map((p, i) => {
-      const a = p[ALIAS] || {};
+    const data = (await daftarPengurus(where)).map((p, i) => {
+      const a = p.anggotaStruktur;
       return {
         no: i + 1,
         jabatan: p.jabatan,
@@ -223,10 +202,9 @@ exports.addStruktur = async (req, res) => {
     const anggota = await resolveAnggota(req.body.id_anggota);
     if (anggota.error) return gagal(anggota.error);
 
-    data.id_anggota = anggota.provided ? anggota.id : null;
-    data.foto = req.file ? req.file.filename : DEFAULT_FOTO;
+    if (anggota.anggota.jabatan) return gagal(`Anggota ini sudah menjabat sebagai ${anggota.anggota.jabatan}`);
 
-    await StrukturOrganisasi.create(data);
+    await anggota.anggota.update({ ...data, foto_pengurus: req.file ? req.file.filename : DEFAULT_FOTO });
     tersimpan = true;
 
     req.flash('success_msg', '✅ Pengurus berhasil ditambahkan!');
@@ -243,10 +221,8 @@ exports.addStruktur = async (req, res) => {
 exports.showEditForm = async (req, res, next) => {
   try {
     const id = parseId(req.params.id);
-    const [pengurus, anggota] = await Promise.all([
-      id ? StrukturOrganisasi.findByPk(id) : null,
-      daftarAnggotaAktif(),
-    ]);
+    const [user, anggota] = await Promise.all([cariPengurus(id), daftarAnggotaAktif()]);
+    const pengurus = user && kePengurus(user);
     if (!pengurus) {
       req.flash('error_msg', '❌ Data pengurus tidak ditemukan');
       return res.redirect('/struktur/admin');
@@ -263,7 +239,7 @@ exports.updateStruktur = async (req, res) => {
   const id = parseId(req.params.id);
   let tersimpan = false;
   try {
-    const pengurus = id ? await StrukturOrganisasi.findByPk(id) : null;
+    const pengurus = await cariPengurus(id);
     if (!pengurus) {
       await removeUploadedFiles(req);
       req.flash('error_msg', '❌ Data pengurus tidak ditemukan');
@@ -281,12 +257,18 @@ exports.updateStruktur = async (req, res) => {
 
     const anggota = await resolveAnggota(req.body.id_anggota);
     if (anggota.error) return gagal(anggota.error);
-    if (anggota.provided) data.id_anggota = anggota.id; // tidak dikirim = pemilik jabatan tidak berubah
+    const tujuan = anggota.anggota;
+    const pindah = tujuan.id_user !== pengurus.id_user;
+    if (pindah && tujuan.jabatan) return gagal(`Anggota ini sudah menjabat sebagai ${tujuan.jabatan}`);
 
-    const fotoLama = pengurus.foto;
-    if (req.file) data.foto = req.file.filename;
+    const fotoLama = pengurus.foto_pengurus;
+    data.foto_pengurus = req.file ? req.file.filename : fotoLama;
 
-    await pengurus.update(data);
+    // Ganti orang = jabatan dipindah: kosongkan yang lama, isi yang baru, dalam satu transaksi
+    await User.sequelize.transaction(async (t) => {
+      if (pindah) await pengurus.update(KOSONG, { transaction: t });
+      await tujuan.update(data, { transaction: t });
+    });
     tersimpan = true;
 
     // Foto lama dihapus SETELAH data berhasil disimpan (foto bawaan tidak pernah dihapus)
@@ -306,14 +288,14 @@ exports.updateStruktur = async (req, res) => {
 exports.deleteStruktur = async (req, res) => {
   try {
     const id = parseId(req.params.id);
-    const pengurus = id ? await StrukturOrganisasi.findByPk(id) : null;
+    const pengurus = await cariPengurus(id);
     if (!pengurus) {
       req.flash('error_msg', '❌ Data pengurus tidak ditemukan');
       return res.redirect('/struktur/admin');
     }
 
-    const foto = pengurus.foto;
-    await pengurus.destroy();
+    const foto = pengurus.foto_pengurus;
+    await pengurus.update(KOSONG); // jabatan dicabut, data anggotanya tetap ada
 
     // File fisik dihapus SETELAH data berhasil dihapus
     if (foto && foto !== DEFAULT_FOTO) await deleteStoredFile(FOTO_DIR, foto);
