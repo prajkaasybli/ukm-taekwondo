@@ -35,7 +35,7 @@ router.get('/lampiran/:id', checkViewerAuth, kegiatanController.unduhLampiran);
 router.post('/kumpul/:id', checkMemberAuth, kumpulUpload.single('berkas'), upload.verifyUploads, kegiatanController.kumpulPersyaratan);
 router.delete('/kumpul/:id', checkMemberAuth, kegiatanController.hapusPengumpulan);
 // Unduh berkas yang dikumpulkan: admin, atau anggota pemilik berkas itu
-router.get('/berkas/:id', checkViewerAuth, kegiatanController.unduhBerkas);
+router.get('/berkas/:id/:idSyarat', checkViewerAuth, kegiatanController.unduhBerkas);
 
 // ---------- Admin ----------
 router.get('/admin', checkAuth, kegiatanController.getKegiatanAdmin);

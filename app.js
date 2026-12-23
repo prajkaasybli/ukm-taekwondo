@@ -106,33 +106,16 @@ app.use(express.json({ limit: '100kb' }));
 app.use(methodOverride('_method')); // hanya dibaca untuk request POST: ?_method=DELETE
 
 // ------------------------------------------------------------
-// 5. Session (disimpan di database) & Flash
+// 5. Session (disimpan di memori server, tanpa tabel database) & Flash
 // ------------------------------------------------------------
-let store;
-try {
-  // Sesuaikan path jika file koneksi Sequelize Anda berbeda
-  const dbModule = require('./config/database');
-  const sequelize = dbModule.sequelize || dbModule;
-  const SequelizeStore = require('connect-session-sequelize')(session.Store);
-  store = new SequelizeStore({
-    db: sequelize,
-    tableName: 'sessions',
-    expiration: 24 * 60 * 60 * 1000,
-    checkExpirationInterval: 15 * 60 * 1000,
-  });
-  store.sync().catch((err) => console.error('Gagal membuat tabel sessions:', err.message));
-} catch (err) {
-  if (isProd) {
-    console.error('FATAL: penyimpanan session di database gagal disiapkan:', err.message);
-    process.exit(1);
-  }
-  console.warn('[PERINGATAN] Session memakai MemoryStore (hilang saat server restart):', err.message);
-}
+// memorystore membuang session kedaluwarsa. Session hilang saat server restart (user login ulang).
+const MemoryStore = require('memorystore')(session);
+const store = new MemoryStore({ checkPeriod: 24 * 60 * 60 * 1000 });
 
 app.use(session({
   name: SESSION_COOKIE_NAME,           // nama bawaan "connect.sid" mengungkap bahwa ini Express
   secret: process.env.SESSION_SECRET,
-  store,                               // undefined = MemoryStore (hanya untuk development)
+  store,
   resave: false,
   saveUninitialized: false,
   cookie: {
@@ -143,6 +126,7 @@ app.use(session({
   },
 }));
 app.use(flash());
+app.use(require('./middleware/formError')); // harus sebelum CSRF & routes
 
 // ------------------------------------------------------------
 // 6. Proteksi CSRF

@@ -1,11 +1,8 @@
 const path = require('path');
+const crypto = require('crypto');
 const { Op } = require('sequelize');
 const Kegiatan = require('../models/Kegiatan');
-const Anggota = require('../models/Anggota');
-const PendaftaranKegiatan = require('../models/PendaftaranKegiatan');
-const KegiatanLampiran = require('../models/KegiatanLampiran');
-const KegiatanPersyaratan = require('../models/KegiatanPersyaratan');
-const PengumpulanPersyaratan = require('../models/PengumpulanPersyaratan');
+const User = require('../models/User');
 const { removeUploadedFiles, deleteStoredFile, resolveStoredFile } = require('../middleware/upload');
 const { cleanQuery, buildSearchWhere } = require('../utils/search');
 const { FAKULTAS, KODE_FAKULTAS, POMSAE, KYOURUGI, parseKategori, labelKategori } = require('../utils/kategori');
@@ -88,6 +85,37 @@ function namaTampil(originalname) {
   return (base + ext).slice(0, 150);
 }
 
+// ---------- Data di dalam kolom JSON tabel kegiatan ----------
+// Jadwal latihan (tipe 'latihan') satu tabel, tapi tidak boleh muncul di halaman kegiatan
+const BUKAN_LATIHAN = { tipe: { [Op.ne]: 'latihan' } };
+const cariKegiatan = (id) => (id ? Kegiatan.findOne({ where: { id_kegiatan: id, ...BUKAN_LATIHAN } }) : null);
+// ID unik untuk item di dalam JSON (pengganti auto increment)
+const idBaru = () => crypto.randomInt(1e9, 2e9);
+// Data hasil migrasi berbentuk "YYYY-MM-DD HH:mm:ss" (UTC), data baru berbentuk ISO
+const waktu = (v) => (v ? new Date(/[TZ]/.test(v) ? v : `${v.replace(' ', 'T')}Z`) : null);
+
+// Cari satu item (lampiran / persyaratan / peserta) di semua kegiatan
+async function cariDalamJson(kolom, kunci, id) {
+  if (!id) return null;
+  for (const kegiatan of await Kegiatan.findAll({ where: BUKAN_LATIHAN })) {
+    const item = kegiatan[kolom].find((x) => x[kunci] === id);
+    if (item) return { kegiatan, item };
+  }
+  return null;
+}
+
+// Ubah isi JSON dengan baris dikunci, supaya dua request bersamaan tidak saling menimpa
+function ubahKegiatan(id, ubah) {
+  return Kegiatan.sequelize.transaction(async (t) => {
+    const k = await Kegiatan.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!k) throw new Error('Kegiatan tidak ditemukan');
+    const isi = structuredClone({ lampiran: k.lampiran, persyaratan: k.persyaratan, peserta: k.peserta });
+    const hasil = await ubah(isi);
+    await k.update(isi, { transaction: t });
+    return hasil;
+  });
+}
+
 // Validasi & pembersihan input form kegiatan. Hanya field yang dikenal yang diambil.
 function parseKegiatanInput(body) {
   const s = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -164,7 +192,7 @@ exports.getKegiatanPublic = async (req, res, next) => {
   try {
     const q = cleanQuery(req.query.q);
     const where = buildSearchWhere(q, ['nama_kegiatan', 'lokasi', 'jenis']);
-    const kegiatan = await Kegiatan.findAll({ ...(where ? { where } : {}), order: [['tanggal', 'DESC']] });
+    const kegiatan = await Kegiatan.findAll({ where: { ...where, ...BUKAN_LATIHAN }, order: [['tanggal', 'DESC']] });
     res.render('public/kegiatan', { title: 'Kegiatan', kegiatan, q });
   } catch (err) {
     next(err);
@@ -174,7 +202,7 @@ exports.getKegiatanPublic = async (req, res, next) => {
 exports.getKegiatanDetail = async (req, res, next) => {
   try {
     const id = parseId(req.params.id);
-    const kegiatan = id ? await Kegiatan.findByPk(id) : null;
+    const kegiatan = await cariKegiatan(id);
     if (!kegiatan) return res.redirect('/kegiatan');
 
     let isAnggota = false;
@@ -182,29 +210,26 @@ exports.getKegiatanDetail = async (req, res, next) => {
     let anggota = null;
     if (req.session.isLoggedIn && req.session.anggotaId) {
       isAnggota = true;
-      pendaftaran = await PendaftaranKegiatan.findOne({
-        where: { id_kegiatan: id, id_anggota: req.session.anggotaId },
-      });
-      anggota = await Anggota.findByPk(req.session.anggotaId, {
-        attributes: ['id_anggota', 'nama', 'nim', 'jurusan', 'fakultas'],
+      pendaftaran = kegiatan.peserta.find((p) => p.id_user === req.session.anggotaId) || null;
+      anggota = await User.findByPk(req.session.anggotaId, {
+        attributes: ['id_user', 'nama', 'nim', 'jurusan', 'fakultas'],
       });
     }
     const sudahDaftar = !!pendaftaran;
 
-    const persyaratan = await KegiatanPersyaratan.findAll({
-      where: { id_kegiatan: id },
-      order: [['urutan', 'ASC'], ['id_persyaratan', 'ASC']],
-    });
+    const { persyaratan } = kegiatan;
     // Status pengumpulan milik anggota ini (nama file di server tidak dikirim ke view)
     const pengumpulan = {};
-    if (sudahDaftar && persyaratan.length) {
-      const hasil = await PengumpulanPersyaratan.findAll({
-        where: { id_pendaftaran_kegiatan: pendaftaran.id_pendaftaran_kegiatan },
-      });
-      hasil.forEach((r) => {
+    if (sudahDaftar) {
+      pendaftaran.pengumpulan.forEach((r) => {
         const link = r.link && isLinkDrive(r.link) ? r.link : null;
         if (!r.file && !link) return;
-        pengumpulan[r.id_persyaratan] = { id: r.id_pengumpulan, adaFile: !!r.file, link, tanggal: r.tanggal_kumpul };
+        pengumpulan[r.id_persyaratan] = {
+          id: `${pendaftaran.id_pendaftaran_kegiatan}/${r.id_persyaratan}`,
+          adaFile: !!r.file,
+          link,
+          tanggal: waktu(r.tanggal_kumpul),
+        };
       });
     }
     const progres = {
@@ -213,9 +238,7 @@ exports.getKegiatanDetail = async (req, res, next) => {
     };
 
     // File persyaratan HANYA dikirim ke view jika anggota sudah mendaftar
-    const lampiran = sudahDaftar
-      ? await KegiatanLampiran.findAll({ where: { id_kegiatan: id }, order: [['id_lampiran', 'ASC']] })
-      : [];
+    const lampiran = sudahDaftar ? kegiatan.lampiran : [];
 
     res.render('public/kegiatan-detail', {
       title: kegiatan.nama_kegiatan,
@@ -250,15 +273,15 @@ exports.daftarKegiatan = async (req, res) => {
   };
 
   try {
-    const kegiatan = id ? await Kegiatan.findByPk(id) : null;
+    const kegiatan = await cariKegiatan(id);
     if (!kegiatan || !kegiatan.ada_pendaftaran) return res.redirect('/kegiatan');
     if (String(kegiatan.tanggal) < hariIniWIB()) return gagal('Pendaftaran sudah ditutup karena kegiatan telah lewat');
 
     const anggotaId = req.session.anggotaId;
-    const anggota = await Anggota.findByPk(anggotaId, { attributes: ['id_anggota', 'fakultas'] });
+    const anggota = await User.findByPk(anggotaId, { attributes: ['id_user', 'fakultas'] });
     if (!anggota) return gagal('Data anggota tidak ditemukan');
 
-    const defaults = { id_kegiatan: id, id_anggota: anggotaId };
+    const defaults = { id_user: anggotaId, status: 'Terdaftar', kategori: null, sub_kategori: null };
 
     if (kegiatan.tipe === 'kejuaraan') {
       const k = parseKategori(req.body || {});
@@ -270,17 +293,18 @@ exports.daftarKegiatan = async (req, res) => {
       if (!anggota.fakultas) {
         const fak = typeof req.body.fakultas === 'string' ? req.body.fakultas.trim() : '';
         if (!KODE_FAKULTAS.includes(fak)) return gagal('Pilih fakultas Anda');
-        await Anggota.update(
+        await User.update(
           { fakultas: fak },
-          { where: { id_anggota: anggotaId, fakultas: { [Op.or]: [null, ''] } } }
+          { where: { id_user: anggotaId, fakultas: { [Op.or]: [null, ''] } } }
         );
       }
     }
 
-    // findOrCreate mencegah pendaftaran ganda saat tombol diklik dua kali
-    const [, dibuat] = await PendaftaranKegiatan.findOrCreate({
-      where: { id_kegiatan: id, id_anggota: anggotaId },
-      defaults,
+    // Cek dan tambah di dalam satu kunci baris: klik dua kali tidak membuat pendaftaran ganda
+    const dibuat = await ubahKegiatan(id, ({ peserta }) => {
+      if (peserta.some((p) => p.id_user === anggotaId)) return false;
+      peserta.push({ id_pendaftaran_kegiatan: idBaru(), ...defaults, tanggal_daftar: new Date().toISOString(), pengumpulan: [] });
+      return true;
     });
 
     if (dibuat) req.flash('success_msg', 'Berhasil mendaftar kegiatan!');
@@ -296,15 +320,12 @@ exports.daftarKegiatan = async (req, res) => {
 // Admin boleh; anggota hanya jika SUDAH mendaftar pada kegiatan tersebut. Selain itu 404.
 exports.unduhLampiran = async (req, res, next) => {
   try {
-    const id = parseId(req.params.id);
-    const lampiran = id ? await KegiatanLampiran.findByPk(id) : null;
-    if (!lampiran) return res.status(404).send('Berkas tidak ditemukan');
+    const temu = await cariDalamJson('lampiran', 'id_lampiran', parseId(req.params.id));
+    if (!temu) return res.status(404).send('Berkas tidak ditemukan');
+    const { kegiatan, item: lampiran } = temu;
 
-    if (!res.locals.viewerIsAdmin) {
-      const terdaftar = await PendaftaranKegiatan.findOne({
-        where: { id_kegiatan: lampiran.id_kegiatan, id_anggota: req.session.anggotaId },
-      });
-      if (!terdaftar) return res.status(404).send('Berkas tidak ditemukan');
+    if (!res.locals.viewerIsAdmin && !kegiatan.peserta.some((p) => p.id_user === req.session.anggotaId)) {
+      return res.status(404).send('Berkas tidak ditemukan');
     }
 
     const full = resolveStoredFile(LAMPIRAN_DIR, lampiran.file, true);
@@ -332,17 +353,14 @@ exports.kumpulPersyaratan = async (req, res) => {
   };
 
   try {
-    const persyaratan = idPersyaratan ? await KegiatanPersyaratan.findByPk(idPersyaratan) : null;
-    if (!persyaratan) return gagal('Persyaratan tidak ditemukan');
-    const kegiatan = await Kegiatan.findByPk(persyaratan.id_kegiatan);
-    if (!kegiatan) return gagal('Kegiatan tidak ditemukan');
+    const temu = await cariDalamJson('persyaratan', 'id_persyaratan', idPersyaratan);
+    if (!temu) return gagal('Persyaratan tidak ditemukan');
+    const { kegiatan, item: persyaratan } = temu;
     kembali = `/kegiatan/detail/${kegiatan.id_kegiatan}#kumpul`;
 
     if (String(kegiatan.tanggal) < hariIniWIB()) return gagal('Pengumpulan sudah ditutup karena kegiatan telah lewat');
 
-    const pendaftaran = await PendaftaranKegiatan.findOne({
-      where: { id_kegiatan: kegiatan.id_kegiatan, id_anggota: req.session.anggotaId },
-    });
+    const pendaftaran = kegiatan.peserta.find((p) => p.id_user === req.session.anggotaId);
     if (!pendaftaran) return gagal('Daftar kegiatan ini terlebih dahulu sebelum mengumpulkan persyaratan');
 
     const link = str(req.body && req.body.link);
@@ -353,25 +371,16 @@ exports.kumpulPersyaratan = async (req, res) => {
       return gagal('Link tidak valid. Gunakan link Google Drive atau Docs yang diawali https://drive.google.com/ atau https://docs.google.com/');
     }
 
-    const nilai = { file: file ? file.filename : null, link: link || null, tanggal_kumpul: new Date() };
-    const where = { id_pendaftaran_kegiatan: pendaftaran.id_pendaftaran_kegiatan, id_persyaratan: idPersyaratan };
-    let fileLama = null;
-
-    const ada = await PengumpulanPersyaratan.findOne({ where });
-    if (ada) {
-      fileLama = ada.file;
-      await ada.update(nilai);
-    } else {
-      try {
-        await PengumpulanPersyaratan.create({ ...where, ...nilai });
-      } catch (e) {
-        if (e.name !== 'SequelizeUniqueConstraintError') throw e;
-        // Tombol terklik dua kali: baris sudah dibuat request lain, perbarui saja
-        const lagi = await PengumpulanPersyaratan.findOne({ where });
-        fileLama = lagi.file;
-        await lagi.update(nilai);
-      }
-    }
+    const nilai = { file: file ? file.filename : null, link: link || null, tanggal_kumpul: new Date().toISOString() };
+    const fileLama = await ubahKegiatan(kegiatan.id_kegiatan, ({ peserta }) => {
+      const p = peserta.find((x) => x.id_user === req.session.anggotaId);
+      const i = p.pengumpulan.findIndex((x) => x.id_persyaratan === idPersyaratan);
+      const lama = i >= 0 ? p.pengumpulan[i].file : null;
+      const baru = { id_persyaratan: idPersyaratan, ...nilai };
+      if (i >= 0) p.pengumpulan[i] = baru;
+      else p.pengumpulan.push(baru);
+      return lama;
+    });
     tersimpan = true;
 
     // File lama dihapus SETELAH data berhasil disimpan
@@ -395,27 +404,20 @@ exports.hapusPengumpulan = async (req, res) => {
   };
 
   try {
-    const persyaratan = idPersyaratan ? await KegiatanPersyaratan.findByPk(idPersyaratan) : null;
-    if (!persyaratan) return gagal('Persyaratan tidak ditemukan');
-    const kegiatan = await Kegiatan.findByPk(persyaratan.id_kegiatan);
-    if (!kegiatan) return gagal('Kegiatan tidak ditemukan');
+    const temu = await cariDalamJson('persyaratan', 'id_persyaratan', idPersyaratan);
+    if (!temu) return gagal('Persyaratan tidak ditemukan');
+    const { kegiatan, item: persyaratan } = temu;
     kembali = `/kegiatan/detail/${kegiatan.id_kegiatan}#kumpul`;
 
     if (String(kegiatan.tanggal) < hariIniWIB()) return gagal('Pengumpulan sudah ditutup karena kegiatan telah lewat');
 
-    const pendaftaran = await PendaftaranKegiatan.findOne({
-      where: { id_kegiatan: kegiatan.id_kegiatan, id_anggota: req.session.anggotaId },
+    const kiriman = await ubahKegiatan(kegiatan.id_kegiatan, ({ peserta }) => {
+      const p = peserta.find((x) => x.id_user === req.session.anggotaId);
+      const i = p ? p.pengumpulan.findIndex((x) => x.id_persyaratan === idPersyaratan) : -1;
+      return i >= 0 ? p.pengumpulan.splice(i, 1)[0] : null;
     });
-    const kiriman = pendaftaran
-      ? await PengumpulanPersyaratan.findOne({
-          where: { id_pendaftaran_kegiatan: pendaftaran.id_pendaftaran_kegiatan, id_persyaratan: idPersyaratan },
-        })
-      : null;
     if (!kiriman) return gagal('Anda belum mengumpulkan persyaratan ini');
-
-    const { file } = kiriman;
-    await kiriman.destroy();
-    await deleteStoredFile(PENGUMPULAN_DIR, file, true);
+    await deleteStoredFile(PENGUMPULAN_DIR, kiriman.file, true);
 
     req.flash('success_msg', `Kiriman "${persyaratan.nama}" dihapus`);
     return res.redirect(kembali);
@@ -425,26 +427,23 @@ exports.hapusPengumpulan = async (req, res) => {
   }
 };
 
-// GET /kegiatan/berkas/:id  (id = id_pengumpulan). Admin, atau pemilik berkas itu sendiri. Selain itu 404.
+// GET /kegiatan/berkas/:id/:idSyarat  (id = id_pendaftaran_kegiatan). Admin, atau pemilik berkas itu sendiri. Selain itu 404.
 exports.unduhBerkas = async (req, res, next) => {
   try {
-    const id = parseId(req.params.id);
-    const kiriman = id ? await PengumpulanPersyaratan.findByPk(id) : null;
+    const temu = await cariDalamJson('peserta', 'id_pendaftaran_kegiatan', parseId(req.params.id));
+    const idSyarat = parseId(req.params.idSyarat);
+    const kiriman = temu && temu.item.pengumpulan.find((x) => x.id_persyaratan === idSyarat);
     if (!kiriman || !kiriman.file) return res.status(404).send('Berkas tidak ditemukan');
-
-    const pendaftaran = await PendaftaranKegiatan.findByPk(kiriman.id_pendaftaran_kegiatan);
-    if (!pendaftaran) return res.status(404).send('Berkas tidak ditemukan');
-    if (!res.locals.viewerIsAdmin && pendaftaran.id_anggota !== req.session.anggotaId) {
+    const { kegiatan, item: pendaftaran } = temu;
+    if (!res.locals.viewerIsAdmin && pendaftaran.id_user !== req.session.anggotaId) {
       return res.status(404).send('Berkas tidak ditemukan');
     }
 
     const full = resolveStoredFile(PENGUMPULAN_DIR, kiriman.file, true);
     if (!full) return res.status(404).send('Berkas tidak ditemukan');
 
-    const [syarat, anggota] = await Promise.all([
-      KegiatanPersyaratan.findByPk(kiriman.id_persyaratan, { attributes: ['nama'] }),
-      Anggota.findByPk(pendaftaran.id_anggota, { attributes: ['nama', 'nim'] }),
-    ]);
+    const syarat = kegiatan.persyaratan.find((x) => x.id_persyaratan === idSyarat);
+    const anggota = await User.findByPk(pendaftaran.id_user, { attributes: ['nama', 'nim'] });
     // Contoh nama unduhan: 2210512345_Budi-Santoso_Foto-KTP.jpg
     const nama = [anggota && anggota.nim, anggota && anggota.nama, syarat && syarat.nama]
       .filter(Boolean)
@@ -463,7 +462,7 @@ exports.unduhBerkas = async (req, res, next) => {
 // ---------- Admin ----------
 exports.getKegiatanAdmin = async (req, res, next) => {
   try {
-    const kegiatan = await Kegiatan.findAll({ order: [['tanggal', 'DESC']] });
+    const kegiatan = await Kegiatan.findAll({ where: BUKAN_LATIHAN, order: [['tanggal', 'DESC']] });
     res.render('admin/kegiatan/index', { title: 'Kelola Kegiatan', kegiatan });
   } catch (err) {
     next(err);
@@ -494,20 +493,12 @@ exports.addKegiatan = async (req, res) => {
     if (req.files && req.files.foto) data.foto = req.files.foto[0].filename;
     if (req.files && req.files.file_penjelasan) data.file_penjelasan = req.files.file_penjelasan[0].filename;
 
-    await Kegiatan.sequelize.transaction(async (t) => {
-      const baru = await Kegiatan.create(data, { transaction: t });
-      if (persyaratan.length) {
-        await KegiatanPersyaratan.bulkCreate(
-          persyaratan.map((nama, i) => ({ id_kegiatan: baru.id_kegiatan, nama, urutan: i })),
-          { transaction: t }
-        );
-      }
-      if (lampiranBaru.length) {
-        await KegiatanLampiran.bulkCreate(
-          lampiranBaru.map((f) => ({ id_kegiatan: baru.id_kegiatan, nama: namaTampil(f.originalname), file: f.filename })),
-          { transaction: t }
-        );
-      }
+    await Kegiatan.create({
+      ...data,
+      id_user: req.session.adminId,
+      persyaratan: persyaratan.map((nama, i) => ({ id_persyaratan: idBaru(), nama, urutan: i })),
+      lampiran: lampiranBaru.map((f) => ({ id_lampiran: idBaru(), nama: namaTampil(f.originalname), file: f.filename })),
+      peserta: [],
     });
     tersimpan = true;
 
@@ -523,14 +514,10 @@ exports.addKegiatan = async (req, res) => {
 
 exports.showEditForm = async (req, res, next) => {
   try {
-    const id = parseId(req.params.id);
-    const kegiatan = id ? await Kegiatan.findByPk(id) : null;
+    const kegiatan = await cariKegiatan(parseId(req.params.id));
     if (!kegiatan) return res.redirect('/kegiatan/admin');
 
-    const [lampiran, persyaratan] = await Promise.all([
-      KegiatanLampiran.findAll({ where: { id_kegiatan: id }, order: [['id_lampiran', 'ASC']] }),
-      KegiatanPersyaratan.findAll({ where: { id_kegiatan: id }, order: [['urutan', 'ASC'], ['id_persyaratan', 'ASC']] }),
-    ]);
+    const { lampiran, persyaratan } = kegiatan;
     res.render('admin/kegiatan/edit', { title: 'Edit Kegiatan', kegiatan, lampiran, persyaratan });
   } catch (err) {
     next(err);
@@ -542,7 +529,7 @@ exports.updateKegiatan = async (req, res) => {
   let tersimpan = false;
   const filePengumpulanHapus = [];
   try {
-    const kegiatan = id ? await Kegiatan.findByPk(id) : null;
+    const kegiatan = await cariKegiatan(id);
     if (!kegiatan) {
       await removeUploadedFiles(req);
       return res.redirect('/kegiatan/admin');
@@ -556,7 +543,7 @@ exports.updateKegiatan = async (req, res) => {
     }
 
     const lampiranBaru = filesOf(req, 'lampiran');
-    const jumlahLampiranLama = await KegiatanLampiran.count({ where: { id_kegiatan: id } });
+    const jumlahLampiranLama = kegiatan.lampiran.length;
     if (jumlahLampiranLama + lampiranBaru.length > MAX_LAMPIRAN) {
       await removeUploadedFiles(req);
       req.flash('error_msg', `File persyaratan maksimal ${MAX_LAMPIRAN} per kegiatan`);
@@ -571,37 +558,24 @@ exports.updateKegiatan = async (req, res) => {
     const fotoLama = kegiatan.foto;
     const fileLama = kegiatan.file_penjelasan;
 
-    await Kegiatan.sequelize.transaction(async (t) => {
-      await kegiatan.update(data, { transaction: t });
+    await kegiatan.update(data);
 
-      // Sinkronkan daftar persyaratan: yang namanya sama dipertahankan (hasil pengumpulan tetap aman),
-      // yang baru ditambah, yang dihapus dari daftar ikut menghapus hasil pengumpulannya.
-      const lama = await KegiatanPersyaratan.findAll({ where: { id_kegiatan: id }, transaction: t });
-      const petaLama = new Map(lama.map((r) => [r.nama.toLowerCase(), r]));
-      const dipakai = new Set();
-      for (let i = 0; i < persyaratan.length; i += 1) {
-        const row = petaLama.get(persyaratan[i].toLowerCase());
-        if (row) {
-          dipakai.add(row.id_persyaratan);
-          await row.update({ nama: persyaratan[i], urutan: i }, { transaction: t });
-        } else {
-          await KegiatanPersyaratan.create({ id_kegiatan: id, nama: persyaratan[i], urutan: i }, { transaction: t });
-        }
-      }
-      const dibuang = lama.filter((r) => !dipakai.has(r.id_persyaratan)).map((r) => r.id_persyaratan);
-      if (dibuang.length) {
-        const kumpul = await PengumpulanPersyaratan.findAll({ where: { id_persyaratan: dibuang }, transaction: t });
-        kumpul.forEach((k) => { if (k.file) filePengumpulanHapus.push(k.file); });
-        await PengumpulanPersyaratan.destroy({ where: { id_persyaratan: dibuang }, transaction: t });
-        await KegiatanPersyaratan.destroy({ where: { id_persyaratan: dibuang }, transaction: t });
-      }
-
-      if (lampiranBaru.length) {
-        await KegiatanLampiran.bulkCreate(
-          lampiranBaru.map((f) => ({ id_kegiatan: id, nama: namaTampil(f.originalname), file: f.filename })),
-          { transaction: t }
-        );
-      }
+    // Persyaratan yang namanya sama dipertahankan ID-nya (hasil pengumpulan tetap aman),
+    // yang dihapus dari daftar ikut menghapus hasil pengumpulannya.
+    await ubahKegiatan(id, (isi) => {
+      const petaLama = new Map(isi.persyaratan.map((r) => [r.nama.toLowerCase(), r.id_persyaratan]));
+      isi.persyaratan = persyaratan.map((nama, i) => ({
+        id_persyaratan: petaLama.get(nama.toLowerCase()) || idBaru(), nama, urutan: i,
+      }));
+      const dipakai = new Set(isi.persyaratan.map((r) => r.id_persyaratan));
+      isi.peserta.forEach((p) => {
+        p.pengumpulan = p.pengumpulan.filter((x) => {
+          if (dipakai.has(x.id_persyaratan)) return true;
+          if (x.file) filePengumpulanHapus.push(x.file);
+          return false;
+        });
+      });
+      lampiranBaru.forEach((f) => isi.lampiran.push({ id_lampiran: idBaru(), nama: namaTampil(f.originalname), file: f.filename }));
     });
     tersimpan = true;
 
@@ -624,14 +598,16 @@ exports.updateKegiatan = async (req, res) => {
 exports.deleteLampiran = async (req, res) => {
   try {
     const id = parseId(req.params.id);
-    const lampiran = id ? await KegiatanLampiran.findByPk(id) : null;
-    if (!lampiran) {
+    const temu = await cariDalamJson('lampiran', 'id_lampiran', id);
+    if (!temu) {
       req.flash('error_msg', 'File tidak ditemukan');
       return res.redirect('/kegiatan/admin');
     }
-    const { id_kegiatan, file } = lampiran;
-    await lampiran.destroy();
-    await deleteStoredFile(LAMPIRAN_DIR, file, true);
+    const { id_kegiatan } = temu.kegiatan;
+    await ubahKegiatan(id_kegiatan, (isi) => {
+      isi.lampiran = isi.lampiran.filter((x) => x.id_lampiran !== id);
+    });
+    await deleteStoredFile(LAMPIRAN_DIR, temu.item.file, true);
     req.flash('success_msg', 'File persyaratan dihapus');
     return res.redirect(`/kegiatan/admin/edit/${id_kegiatan}`);
   } catch (err) {
@@ -645,30 +621,15 @@ exports.deleteLampiran = async (req, res) => {
 exports.deleteKegiatan = async (req, res) => {
   try {
     const id = parseId(req.params.id);
-    const kegiatan = id ? await Kegiatan.findByPk(id) : null;
+    const kegiatan = await cariKegiatan(id);
     if (!kegiatan) {
       req.flash('error_msg', 'Kegiatan tidak ditemukan');
       return res.redirect('/kegiatan/admin');
     }
 
-    const { foto, file_penjelasan } = kegiatan;
-    const lampiran = await KegiatanLampiran.findAll({ where: { id_kegiatan: id } });
-    const pendaftar = await PendaftaranKegiatan.findAll({ where: { id_kegiatan: id }, attributes: ['id_pendaftaran_kegiatan'] });
-    const idPendaftar = pendaftar.map((p) => p.id_pendaftaran_kegiatan);
-    const kumpul = idPendaftar.length
-      ? await PengumpulanPersyaratan.findAll({ where: { id_pendaftaran_kegiatan: idPendaftar } })
-      : [];
-
-    // Semua data terkait ikut dihapus dalam satu transaksi: jika salah satu gagal, tidak ada yang terhapus
-    await Kegiatan.sequelize.transaction(async (t) => {
-      if (idPendaftar.length) {
-        await PengumpulanPersyaratan.destroy({ where: { id_pendaftaran_kegiatan: idPendaftar }, transaction: t });
-      }
-      await KegiatanPersyaratan.destroy({ where: { id_kegiatan: id }, transaction: t });
-      await KegiatanLampiran.destroy({ where: { id_kegiatan: id }, transaction: t });
-      await PendaftaranKegiatan.destroy({ where: { id_kegiatan: id }, transaction: t });
-      await kegiatan.destroy({ transaction: t });
-    });
+    const { foto, file_penjelasan, lampiran, peserta } = kegiatan;
+    const kumpul = peserta.flatMap((p) => p.pengumpulan);
+    await kegiatan.destroy(); // lampiran, persyaratan, peserta ikut terhapus (satu baris)
 
     // File fisik dihapus SETELAH data berhasil dihapus
     await deleteStoredFile(FOTO_DIR, foto);
@@ -688,50 +649,34 @@ exports.deleteKegiatan = async (req, res) => {
 // Data pendaftar + status persyaratan masing-masing. Dipakai halaman admin dan kedua ekspor,
 // supaya angka di layar dan di file selalu sama.
 async function muatPendaftar(kegiatan) {
-  const id = kegiatan.id_kegiatan;
-  const [rows, persyaratan] = await Promise.all([
-    PendaftaranKegiatan.findAll({
-      where: { id_kegiatan: id },
-      order: [['tanggal_daftar', 'ASC'], ['id_pendaftaran_kegiatan', 'ASC']],
-    }),
-    KegiatanPersyaratan.findAll({
-      where: { id_kegiatan: id },
-      order: [['urutan', 'ASC'], ['id_persyaratan', 'ASC']],
-    }),
-  ]);
+  const { persyaratan } = kegiatan;
+  const rows = kegiatan.peserta.sort((a, b) => waktu(a.tanggal_daftar) - waktu(b.tanggal_daftar));
 
-  // Data anggota diambil terpisah (tidak bergantung pada relasi model); email/password tidak diambil
-  const idAnggota = [...new Set(rows.map((r) => r.id_anggota))];
-  const idDaftar = rows.map((r) => r.id_pendaftaran_kegiatan);
-  const [anggotaList, kiriman] = await Promise.all([
-    idAnggota.length
-      ? Anggota.findAll({
-          where: { id_anggota: idAnggota },
-          attributes: ['id_anggota', 'nama', 'nim', 'fakultas', 'jurusan', 'angkatan', 'no_hp'],
-        })
-      : [],
-    idDaftar.length && persyaratan.length
-      ? PengumpulanPersyaratan.findAll({ where: { id_pendaftaran_kegiatan: idDaftar } })
-      : [],
-  ]);
-  const petaAnggota = new Map(anggotaList.map((a) => [a.id_anggota, a]));
-  const petaKiriman = new Map(kiriman.map((k) => [`${k.id_pendaftaran_kegiatan}:${k.id_persyaratan}`, k]));
+  // Data anggota diambil terpisah; email/password tidak diambil
+  const idUser = rows.map((r) => r.id_user);
+  const anggotaList = idUser.length
+    ? await User.findAll({
+        where: { id_user: idUser },
+        attributes: ['id_user', 'nama', 'nim', 'fakultas', 'jurusan', 'angkatan', 'no_hp'],
+      })
+    : [];
+  const petaAnggota = new Map(anggotaList.map((a) => [a.id_user, a]));
 
   const kejuaraan = kegiatan.tipe === 'kejuaraan';
   const pendaftar = rows.map((r, i) => {
-    const a = petaAnggota.get(r.id_anggota);
+    const a = petaAnggota.get(r.id_user);
     const item = persyaratan.map((p) => {
-      const k = petaKiriman.get(`${r.id_pendaftaran_kegiatan}:${p.id_persyaratan}`);
+      const k = r.pengumpulan.find((x) => x.id_persyaratan === p.id_persyaratan);
       const link = k && k.link && isLinkDrive(k.link) ? k.link : null;
       const adaFile = !!(k && k.file);
       return {
         id_persyaratan: p.id_persyaratan,
         nama: p.nama,
         terkumpul: adaFile || !!link,
-        id_pengumpulan: k ? k.id_pengumpulan : null,
+        id_pengumpulan: k ? `${r.id_pendaftaran_kegiatan}/${p.id_persyaratan}` : null,
         adaFile,
         link,
-        tanggal: k ? k.tanggal_kumpul : null,
+        tanggal: k ? waktu(k.tanggal_kumpul) : null,
       };
     });
     const terkumpul = item.filter((x) => x.terkumpul).length;
@@ -745,7 +690,7 @@ async function muatPendaftar(kegiatan) {
       angkatan: a ? a.angkatan : '-',
       no_hp: a && a.no_hp ? a.no_hp : '-',
       kategori: kejuaraan ? labelKategori(r.kategori, r.sub_kategori) : '-',
-      tanggal_daftar: r.tanggal_daftar,
+      tanggal_daftar: waktu(r.tanggal_daftar),
       item,
       terkumpul,
       total: persyaratan.length,
@@ -761,7 +706,7 @@ async function muatPendaftar(kegiatan) {
 exports.getPendaftaranKegiatan = async (req, res, next) => {
   try {
     const id = parseId(req.params.id);
-    const kegiatan = id ? await Kegiatan.findByPk(id) : null;
+    const kegiatan = await cariKegiatan(id);
     if (!kegiatan) return res.redirect('/kegiatan/admin');
 
     const { persyaratan, pendaftar } = await muatPendaftar(kegiatan);
@@ -794,24 +739,20 @@ exports.hapusPendaftar = async (req, res) => {
   const idDaftar = parseId(req.params.idDaftar);
   const kembali = id ? `/kegiatan/admin/pendaftaran/${id}` : '/kegiatan/admin';
   try {
-    const pendaftar = idDaftar ? await PendaftaranKegiatan.findByPk(idDaftar) : null;
-    // Pastikan pendaftar memang milik kegiatan di alamat ini
-    if (!pendaftar || pendaftar.id_kegiatan !== id) {
+    // Pendaftar dicari hanya di dalam kegiatan pada alamat ini
+    const kegiatan = await cariKegiatan(id);
+    const pendaftar = kegiatan && kegiatan.peserta.find((p) => p.id_pendaftaran_kegiatan === idDaftar);
+    if (!pendaftar) {
       req.flash('error_msg', 'Pendaftar tidak ditemukan');
       return res.redirect(kembali);
     }
 
-    const kiriman = await PengumpulanPersyaratan.findAll({
-      where: { id_pendaftaran_kegiatan: idDaftar },
-    });
-
-    await Kegiatan.sequelize.transaction(async (t) => {
-      await PengumpulanPersyaratan.destroy({ where: { id_pendaftaran_kegiatan: idDaftar }, transaction: t });
-      await pendaftar.destroy({ transaction: t });
+    await ubahKegiatan(id, (isi) => {
+      isi.peserta = isi.peserta.filter((p) => p.id_pendaftaran_kegiatan !== idDaftar);
     });
 
     // File fisik dihapus SETELAH data berhasil dihapus
-    await Promise.all(kiriman.filter((k) => k.file).map((k) => deleteStoredFile(PENGUMPULAN_DIR, k.file, true)));
+    await Promise.all(pendaftar.pengumpulan.filter((k) => k.file).map((k) => deleteStoredFile(PENGUMPULAN_DIR, k.file, true)));
 
     req.flash('success_msg', 'Pendaftar dihapus. Anggota tersebut bisa mendaftar kembali.');
     return res.redirect(kembali);
@@ -826,7 +767,7 @@ exports.hapusPendaftar = async (req, res) => {
 async function eksporPendaftaran(req, res, next, format) {
   try {
     const id = parseId(req.params.id);
-    const kegiatan = id ? await Kegiatan.findByPk(id) : null;
+    const kegiatan = await cariKegiatan(id);
     if (!kegiatan) return res.redirect('/kegiatan/admin');
 
     const { persyaratan, pendaftar } = await muatPendaftar(kegiatan);
