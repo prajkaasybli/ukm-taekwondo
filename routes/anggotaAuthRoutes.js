@@ -3,6 +3,7 @@ const router = express.Router();
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
 const User = require('../models/User');
+const Anggota = require('../models/Anggota');
 const { startSession, endSession, checkNotMemberAuth } = require('../middleware/auth');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -31,7 +32,7 @@ router.post('/login', async (req, res) => {
     const password = str(req.body.password);
 
     const inputValid = EMAIL_RE.test(email) && email.length <= 254 && password.length > 0 && password.length <= 128;
-    const anggota = inputValid ? await User.findOne({ where: { email, role: 'anggota' } }) : null;
+    const anggota = inputValid ? await User.findOne({ where: { email, role: 'anggota' }, include: 'profil' }) : null;
 
     // bcrypt SELALU dijalankan (pakai hash palsu bila akun tidak ada) agar waktu respons seragam
     const hash = anggota && anggota.password ? anggota.password : DUMMY_HASH;
@@ -46,12 +47,12 @@ router.post('/login', async (req, res) => {
     // Buat ID sesi baru saat login (mencegah session fixation)
     await startSession(req, {
       anggotaId: anggota.id_user,
-      anggotaNama: anggota.nama,
+      anggotaNama: anggota.profil.nama,
       anggotaEmail: anggota.email,
       isLoggedIn: true,
     });
 
-    req.flash('success_msg', `✅ Selamat datang, ${anggota.nama}!`);
+    req.flash('success_msg', `✅ Selamat datang, ${anggota.profil.nama}!`);
     return res.redirect('/');
   } catch (err) {
     console.error('Login error:', err);
@@ -88,7 +89,8 @@ router.post('/register', async (req, res) => {
     if (password !== confirmPassword) return gagal('❌ Password tidak cocok!');
 
     // Cek apakah NIM terdaftar di database anggota
-    const anggota = await User.findOne({ where: { nim, role: 'anggota' } });
+    const profil = await Anggota.findOne({ where: { nim }, include: [{ model: User, as: 'akun', where: { role: 'anggota' } }] });
+    const anggota = profil && profil.akun;
     if (!anggota) return gagal('❌ NIM tidak terdaftar. Anda bukan anggota UKM Taekwondo.');
 
     // Cek apakah anggota ini sudah punya akun

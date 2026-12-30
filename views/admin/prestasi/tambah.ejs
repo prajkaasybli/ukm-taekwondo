@@ -25,6 +25,8 @@
         <!-- Form upload: token CSRF diletakkan di alamat action -->
         <form action="/prestasi/admin/tambah?_csrf=<%= csrfToken %>" method="POST" enctype="multipart/form-data">
           
+          <%- include('../../partials/pilih-kejuaraan', { kejuaraanList: kejuaraanList, terpilih: null }) %>
+
           <div class="mb-3">
             <label class="form-label fw-bold">Nama Kejuaraan</label>
             <input type="text" name="nama_kejuaraan" class="form-control" maxlength="150"

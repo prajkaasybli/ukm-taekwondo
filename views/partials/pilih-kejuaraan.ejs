@@ -1,0 +1,26 @@
+<%# Pilihan kejuaraan dari tabel kegiatan. Jika "Lainnya", nama dan tahun diisi manual. %>
+<div class="mb-3">
+  <label class="form-label fw-bold">Kejuaraan</label>
+  <select name="id_kegiatan" id="idKegiatan" class="form-select">
+    <option value="">Lainnya (tulis manual)</option>
+    <% kejuaraanList.forEach(function(k) { %>
+      <option value="<%= k.id_kegiatan %>" <%= k.id_kegiatan === terpilih ? 'selected' : '' %>>
+        <%= k.nama_kegiatan %> (<%= String(k.tanggal).slice(0, 4) %>)
+      </option>
+    <% }) %>
+  </select>
+</div>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var pilih = document.getElementById('idKegiatan');
+    function atur() {
+      ['nama_kejuaraan', 'tahun'].forEach(function (nama) {
+        var input = document.querySelector('[name="' + nama + '"]');
+        input.disabled = !!pilih.value;
+        input.closest('.mb-3').style.display = pilih.value ? 'none' : '';
+      });
+    }
+    pilih.addEventListener('change', atur);
+    atur();
+  });
+</script>

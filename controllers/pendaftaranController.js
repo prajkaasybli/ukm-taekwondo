@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
 const User = require('../models/User');
+const Anggota = require('../models/Anggota');
 
 const FILTER_VALID = ['Pending', 'Approved', 'Rejected', 'all'];
 const BERHASIL_TTL_MS = 30 * 60 * 1000; // halaman "pendaftaran terkirim" bisa dibuka ulang selama 30 menit
@@ -79,15 +80,19 @@ exports.submitPendaftaran = async (req, res) => {
     if (sabuk.length > 30) return gagal('Pilihan sabuk tidak valid');
     if (!no_hp) return gagal('Nomor HP tidak valid. Contoh: 081234567890');
 
-    // Satu NIM = satu baris user (anggota, pending, maupun ditolak)
-    if (await User.findOne({ where: { nim } })) return gagal(PESAN_NIM_ADA);
+    // Satu NIM = satu baris anggota (anggota, pending, maupun ditolak)
+    if (await Anggota.findOne({ where: { nim } })) return gagal(PESAN_NIM_ADA);
 
-    await User.create({
-      nama, nim, jurusan, angkatan, sabuk, no_hp,
-      role: 'pengunjung',
-      status: 'Pending',
-      // Tanggal hari ini menurut WIB (toISOString memakai UTC, pukul 00.00-07.00 WIB masih "kemarin")
-      tanggal_daftar: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }),
+    // Akun (role pengunjung, belum punya password) dan data diri disimpan bersamaan
+    await Anggota.sequelize.transaction(async (t) => {
+      const akun = await User.create({ role: 'pengunjung' }, { transaction: t });
+      await Anggota.create({
+        id_user: akun.id_user,
+        nama, nim, jurusan, angkatan, sabuk, no_hp,
+        status: 'Pending',
+        // Tanggal hari ini menurut WIB (toISOString memakai UTC, pukul 00.00-07.00 WIB masih "kemarin")
+        tanggal_daftar: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }),
+      }, { transaction: t });
     });
 
     // Tandai di sesi bahwa pengunjung ini baru mendaftar. Halaman "terkirim" memeriksa tanda ini.
@@ -131,21 +136,21 @@ exports.getPendaftaranAdmin = async (req, res, next) => {
     const filter = FILTER_VALID.includes(str(req.query.filter)) ? str(req.query.filter) : 'Pending';
     // Approved = sudah jadi anggota dan dulu mendaftar lewat form (punya tanggal_daftar)
     const kondisi = {
-      Pending: { role: 'pengunjung', status: 'Pending' },
-      Rejected: { role: 'pengunjung', status: 'Rejected' },
-      Approved: { role: 'anggota', tanggal_daftar: { [Op.ne]: null } },
+      Pending: { '$akun.role$': 'pengunjung', status: 'Pending' },
+      Rejected: { '$akun.role$': 'pengunjung', status: 'Rejected' },
+      Approved: { '$akun.role$': 'anggota', tanggal_daftar: { [Op.ne]: null } },
     };
     const where = filter === 'all' ? { [Op.or]: Object.values(kondisi) } : kondisi[filter];
-    const rows = await User.findAll({
+    const rows = await Anggota.findAll({
       where,
-      attributes: { exclude: ['password'] },
-      order: [['tanggal_daftar', 'DESC'], ['id_user', 'DESC']],
+      include: [{ model: User, as: 'akun', attributes: ['role'] }],
+      order: [['tanggal_daftar', 'DESC'], ['id_anggota', 'DESC']],
     });
 
     const grup = linkGrup();
     const pendaftaran = rows.map((r) => {
-      const p = { ...r.toJSON(), id_pendaftaran: r.id_user };
-      if (r.role === 'anggota') p.status = 'Approved';
+      const p = { ...r.toJSON(), id_pendaftaran: r.id_anggota };
+      if (r.akun.role === 'anggota') p.status = 'Approved';
       // Untuk yang sudah disetujui, tombol WhatsApp sekaligus berisi pesan + link grup
       const pesan = p.status === 'Approved' && grup
         ? `Halo ${p.nama}, pendaftaran Anda di UKM Taekwondo UPNVJ sudah disetujui. Silakan gabung grup UKM lewat link ini: ${grup}`
@@ -174,17 +179,21 @@ exports.verifyPendaftaran = async (req, res) => {
       return kembali();
     }
 
-    const pendaftar = id ? await User.findByPk(id) : null;
+    const pendaftar = id ? await Anggota.findByPk(id) : null;
     if (!pendaftar) {
       req.flash('error_msg', 'Pendaftar tidak ditemukan');
       return kembali();
     }
 
-    // Persetujuan cukup mengubah role. Syarat di where mencegah diproses dua kali.
-    const perubahan = action === 'approve'
-      ? { role: 'anggota', status: 'Aktif', foto: 'default.png' }
-      : { status: 'Rejected' };
-    const [jumlah] = await User.update(perubahan, { where: { id_user: id, role: 'pengunjung', status: 'Pending' } });
+    // Syarat status 'Pending' di where mencegah diproses dua kali
+    const jumlah = await Anggota.sequelize.transaction(async (t) => {
+      const perubahan = action === 'approve' ? { status: 'Aktif', foto: 'default.png' } : { status: 'Rejected' };
+      const [n] = await Anggota.update(perubahan, { where: { id_anggota: id, status: 'Pending' }, transaction: t });
+      if (n && action === 'approve') {
+        await User.update({ role: 'anggota' }, { where: { id_user: pendaftar.id_user }, transaction: t });
+      }
+      return n;
+    });
 
     if (!jumlah) req.flash('error_msg', 'Pendaftar ini sudah diproses');
     else req.flash('success_msg', action === 'approve' ? 'Pendaftar disetujui & masuk ke daftar anggota!' : 'Pendaftar ditolak');

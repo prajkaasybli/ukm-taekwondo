@@ -1,11 +1,14 @@
 const { Op } = require('sequelize');
 const User = require('../models/User');
+const Anggota = require('../models/Anggota');
 const { removeUploadedFiles, deleteStoredFile } = require('../middleware/upload');
 const { buildXlsx } = require('../utils/xlsx');
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const FOTO_DIR = 'struktur';
 const DEFAULT_FOTO = 'default.png';
+
+const akunAnggota = { model: User, as: 'akun', where: { role: 'anggota' }, attributes: [] };
 
 // Urutan jabatan dari yang paling atas. Sama dengan urutan di halaman Direktori Anggota.
 // Jabatan yang tidak ada di daftar ini ditaruh paling bawah (diurutkan abjad).
@@ -50,10 +53,10 @@ function parseId(value) {
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 
-// Pengurus = user yang kolom jabatannya terisi. Bentuk datanya disamakan dengan yang dipakai view.
+// Pengurus = anggota yang kolom jabatannya terisi. Bentuk datanya disamakan dengan yang dipakai view.
 const kePengurus = (u) => ({
-  id_struktur: u.id_user,
-  id_anggota: u.id_user,
+  id_struktur: u.id_anggota,
+  id_anggota: u.id_anggota,
   jabatan: u.jabatan,
   periode: u.periode,
   foto: u.foto_pengurus || DEFAULT_FOTO,
@@ -61,14 +64,11 @@ const kePengurus = (u) => ({
 });
 
 async function daftarPengurus(where = {}) {
-  const rows = await User.findAll({
-    where: { jabatan: { [Op.ne]: null }, ...where },
-    attributes: { exclude: ['password', 'email'] },
-  });
+  const rows = await Anggota.findAll({ where: { jabatan: { [Op.ne]: null }, ...where } });
   return urutkanPengurus(rows.map(kePengurus));
 }
 
-const cariPengurus = (id) => (id ? User.findOne({ where: { id_user: id, jabatan: { [Op.ne]: null } } }) : null);
+const cariPengurus = (id) => (id ? Anggota.findOne({ where: { id_anggota: id, jabatan: { [Op.ne]: null } } }) : null);
 const KOSONG = { jabatan: null, periode: null, foto_pengurus: null };
 
 // Validasi jabatan dan periode dari form
@@ -80,23 +80,24 @@ function parseStrukturInput(body) {
   return { data: { jabatan, periode } };
 }
 
-// id_anggota dari form sekarang wajib: jabatan menempel pada data user
+// id_anggota dari form sekarang wajib: jabatan menempel pada data anggota
 async function resolveAnggota(raw) {
   const id = parseId(str(raw));
   if (!id) return { error: 'Pilih anggota yang menjabat' };
-  const anggota = await User.findOne({ where: { id_user: id, role: 'anggota' } });
+  const anggota = await Anggota.findOne({ where: { id_anggota: id }, include: [akunAnggota] });
   if (!anggota) return { error: 'Anggota tidak ditemukan' };
   return { anggota };
 }
 
 // Anggota aktif untuk pilihan di form tambah/edit (hash password dan email tidak diambil)
 const daftarAnggotaAktif = async () => {
-  const rows = await User.findAll({
-    where: { role: 'anggota', status: 'Aktif' },
-    attributes: ['id_user', 'nama', 'nim'],
+  const rows = await Anggota.findAll({
+    where: { status: 'Aktif' },
+    include: [akunAnggota],
+    attributes: ['id_anggota', 'nama', 'nim'],
     order: [['nama', 'ASC']],
   });
-  return rows.map((u) => ({ id_anggota: u.id_user, nama: u.nama, nim: u.nim }));
+  return rows.map((u) => ({ id_anggota: u.id_anggota, nama: u.nama, nim: u.nim }));
 };
 
 // ============================================
@@ -258,14 +259,14 @@ exports.updateStruktur = async (req, res) => {
     const anggota = await resolveAnggota(req.body.id_anggota);
     if (anggota.error) return gagal(anggota.error);
     const tujuan = anggota.anggota;
-    const pindah = tujuan.id_user !== pengurus.id_user;
+    const pindah = tujuan.id_anggota !== pengurus.id_anggota;
     if (pindah && tujuan.jabatan) return gagal(`Anggota ini sudah menjabat sebagai ${tujuan.jabatan}`);
 
     const fotoLama = pengurus.foto_pengurus;
     data.foto_pengurus = req.file ? req.file.filename : fotoLama;
 
     // Ganti orang = jabatan dipindah: kosongkan yang lama, isi yang baru, dalam satu transaksi
-    await User.sequelize.transaction(async (t) => {
+    await Anggota.sequelize.transaction(async (t) => {
       if (pindah) await pengurus.update(KOSONG, { transaction: t });
       await tujuan.update(data, { transaction: t });
     });

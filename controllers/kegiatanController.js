@@ -2,7 +2,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { Op } = require('sequelize');
 const Kegiatan = require('../models/Kegiatan');
-const User = require('../models/User');
+const Anggota = require('../models/Anggota');
+const Prestasi = require('../models/Prestasi');
 const { removeUploadedFiles, deleteStoredFile, resolveStoredFile } = require('../middleware/upload');
 const { cleanQuery, buildSearchWhere } = require('../utils/search');
 const { FAKULTAS, KODE_FAKULTAS, POMSAE, KYOURUGI, parseKategori, labelKategori } = require('../utils/kategori');
@@ -211,8 +212,9 @@ exports.getKegiatanDetail = async (req, res, next) => {
     if (req.session.isLoggedIn && req.session.anggotaId) {
       isAnggota = true;
       pendaftaran = kegiatan.peserta.find((p) => p.id_user === req.session.anggotaId) || null;
-      anggota = await User.findByPk(req.session.anggotaId, {
-        attributes: ['id_user', 'nama', 'nim', 'jurusan', 'fakultas'],
+      anggota = await Anggota.findOne({
+        where: { id_user: req.session.anggotaId },
+        attributes: ['id_anggota', 'nama', 'nim', 'jurusan', 'fakultas'],
       });
     }
     const sudahDaftar = !!pendaftaran;
@@ -278,7 +280,7 @@ exports.daftarKegiatan = async (req, res) => {
     if (String(kegiatan.tanggal) < hariIniWIB()) return gagal('Pendaftaran sudah ditutup karena kegiatan telah lewat');
 
     const anggotaId = req.session.anggotaId;
-    const anggota = await User.findByPk(anggotaId, { attributes: ['id_user', 'fakultas'] });
+    const anggota = await Anggota.findOne({ where: { id_user: anggotaId }, attributes: ['id_anggota', 'fakultas'] });
     if (!anggota) return gagal('Data anggota tidak ditemukan');
 
     const defaults = { id_user: anggotaId, status: 'Terdaftar', kategori: null, sub_kategori: null };
@@ -293,7 +295,7 @@ exports.daftarKegiatan = async (req, res) => {
       if (!anggota.fakultas) {
         const fak = typeof req.body.fakultas === 'string' ? req.body.fakultas.trim() : '';
         if (!KODE_FAKULTAS.includes(fak)) return gagal('Pilih fakultas Anda');
-        await User.update(
+        await Anggota.update(
           { fakultas: fak },
           { where: { id_user: anggotaId, fakultas: { [Op.or]: [null, ''] } } }
         );
@@ -443,7 +445,7 @@ exports.unduhBerkas = async (req, res, next) => {
     if (!full) return res.status(404).send('Berkas tidak ditemukan');
 
     const syarat = kegiatan.persyaratan.find((x) => x.id_persyaratan === idSyarat);
-    const anggota = await User.findByPk(pendaftaran.id_user, { attributes: ['nama', 'nim'] });
+    const anggota = await Anggota.findOne({ where: { id_user: pendaftaran.id_user }, attributes: ['nama', 'nim'] });
     // Contoh nama unduhan: 2210512345_Budi-Santoso_Foto-KTP.jpg
     const nama = [anggota && anggota.nim, anggota && anggota.nama, syarat && syarat.nama]
       .filter(Boolean)
@@ -627,6 +629,11 @@ exports.deleteKegiatan = async (req, res) => {
       return res.redirect('/kegiatan/admin');
     }
 
+    if (await Prestasi.count({ where: { id_kegiatan: id } })) {
+      req.flash('error_msg', 'Kegiatan ini dipakai di data prestasi, jadi tidak bisa dihapus');
+      return res.redirect('/kegiatan/admin');
+    }
+
     const { foto, file_penjelasan, lampiran, peserta } = kegiatan;
     const kumpul = peserta.flatMap((p) => p.pengumpulan);
     await kegiatan.destroy(); // lampiran, persyaratan, peserta ikut terhapus (satu baris)
@@ -655,7 +662,7 @@ async function muatPendaftar(kegiatan) {
   // Data anggota diambil terpisah; email/password tidak diambil
   const idUser = rows.map((r) => r.id_user);
   const anggotaList = idUser.length
-    ? await User.findAll({
+    ? await Anggota.findAll({
         where: { id_user: idUser },
         attributes: ['id_user', 'nama', 'nim', 'fakultas', 'jurusan', 'angkatan', 'no_hp'],
       })

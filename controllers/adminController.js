@@ -2,6 +2,7 @@ const { Op } = require('sequelize');
 const User = require('../models/User');
 const Kegiatan = require('../models/Kegiatan');
 const Prestasi = require('../models/Prestasi');
+const Anggota = require('../models/Anggota');
 const bcrypt = require('bcryptjs');
 const { startSession, endSession } = require('../middleware/auth');
 
@@ -110,9 +111,9 @@ exports.getDashboard = async (req, res) => {
     const [jumlahAnggota, jumlahKegiatan, jumlahPendaftaran, jumlahJadwal, jumlahPrestasi] =
       await withTimeout(
         Promise.all([
-          User.count({ where: { role: 'anggota' } }),
+          Anggota.count({ include: [{ model: User, as: 'akun', where: { role: 'anggota' } }] }),
           Kegiatan.count({ where: { tipe: { [Op.ne]: 'latihan' } } }),
-          User.count({ where: { role: 'pengunjung', status: 'Pending' } }),
+          Anggota.count({ where: { status: 'Pending' }, include: [{ model: User, as: 'akun', where: { role: 'pengunjung' } }] }),
           Kegiatan.count({ where: { tipe: 'latihan' } }),
           Prestasi.count(),
         ]),

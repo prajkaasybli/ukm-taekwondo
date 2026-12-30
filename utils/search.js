@@ -42,6 +42,8 @@ function buildSearchWhere(query, fields) {
         options.push({ [field]: { [Op.like]: pattern } });
       } else if (field && field.numeric && /^\d{4}$/.test(word)) {
         options.push({ [field.numeric]: parseInt(word, 10) });
+        // tahun juga bisa berasal dari tanggal di tabel relasi
+        if (field.tanggal) options.push({ [field.tanggal]: { [Op.between]: [`${word}-01-01`, `${word}-12-31`] } });
       }
     });
     return { [Op.or]: options };

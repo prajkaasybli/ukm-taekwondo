@@ -4,18 +4,7 @@ const app = require('./app');
 const sequelize = require('./config/database');
 
 // 1. Import Model
-const User = require('./models/User');
-const Kegiatan = require('./models/Kegiatan');
-const Prestasi = require('./models/Prestasi');
-
-// 2. Relasi
-// Admin (user) membuat banyak kegiatan dan jadwal latihan
-User.hasMany(Kegiatan, { foreignKey: 'id_user', as: 'kegiatanDibuat' });
-Kegiatan.belongsTo(User, { foreignKey: 'id_user', as: 'pembuat' });
-
-// Anggota (user) punya banyak prestasi
-User.hasMany(Prestasi, { foreignKey: 'id_user', as: 'daftarPrestasi' });
-Prestasi.belongsTo(User, { foreignKey: 'id_user', as: 'peraih' });
+require('./models/relasi');
 
 // 3. Jalankan Server
 const PORT = process.env.PORT || 3000;

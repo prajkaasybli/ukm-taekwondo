@@ -74,6 +74,8 @@
       <form action="/prestasi/submit?_csrf=<%= csrfToken %>" method="POST" enctype="multipart/form-data">
         
         <!-- Nama Kejuaraan -->
+        <%- include('../../partials/pilih-kejuaraan', { kejuaraanList: kejuaraanList, terpilih: null }) %>
+
         <div class="mb-3">
           <label class="form-label">Nama Kejuaraan / Turnamen</label>
           <input type="text" name="nama_kejuaraan" class="form-control" maxlength="150"

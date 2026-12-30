@@ -2,8 +2,11 @@ const path = require('path');
 const { Op } = require('sequelize');
 const Prestasi = require('../models/Prestasi');
 const User = require('../models/User');
+const Anggota = require('../models/Anggota');
+const Kegiatan = require('../models/Kegiatan');
 const { removeUploadedFiles, deleteStoredFile, resolveStoredFile } = require('../middleware/upload');
 const { cleanQuery, buildSearchWhere } = require('../utils/search');
+const { isiDariKegiatan } = require('../utils/prestasi');
 
 const FOTO_DIR = 'prestasi';
 const SERTIFIKAT_DIR = 'sertifikat'; // folder PRIVAT (private_uploads/sertifikat), tidak bisa dibuka lewat /uploads
@@ -20,17 +23,31 @@ const NAMA_SERTIFIKAT = /^[a-f0-9]{32}\.(jpg|jpeg|png|pdf)$/;
 const KOLOM_CARI = [
   'nama_kejuaraan', 'juara', 'tingkat', 'deskripsi',
   '$peraih.nama$', // nama atlet
-  { numeric: 'tahun' },         // "2024" = prestasi tahun 2024
+  '$kegiatan.nama_kegiatan$',
+  { numeric: 'tahun', tanggal: '$kegiatan.tanggal$' }, // "2024" = prestasi tahun 2024
 ];
 
-// View masih memakai nama id_anggota dan anggotaDataPrestasi, jadi bentuknya disamakan di sini
+// View memakai nama anggotaDataPrestasi, jadi bentuknya disamakan di sini
 function keView(p) {
-  const d = p.toJSON();
-  d.id_anggota = d.id_user;
-  d.anggotaDataPrestasi = d.peraih ? { ...d.peraih, id_anggota: d.peraih.id_user } : null;
+  const d = isiDariKegiatan(p.toJSON());
+  d.anggotaDataPrestasi = d.peraih || null;
   return d;
 }
-const peraih = (attributes) => ({ model: User, as: 'peraih', attributes });
+const peraih = (attributes) => ({ model: Anggota, as: 'peraih', attributes });
+const kejuaraan = { model: Kegiatan, as: 'kegiatan', attributes: ['id_kegiatan', 'nama_kegiatan', 'tanggal'] };
+const terbaru = (a, b) => b.tahun - a.tahun || b.id_prestasi - a.id_prestasi;
+
+const anggotaSesi = (idUser) => Anggota.findOne({ where: { id_user: idUser }, attributes: ['id_anggota'] });
+
+// Kejuaraan yang sudah berlangsung, untuk pilihan di form prestasi
+async function daftarKejuaraan() {
+  const hariIni = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+  return Kegiatan.findAll({
+    where: { tipe: 'kejuaraan', tanggal: { [Op.lte]: hariIni } },
+    attributes: ['id_kegiatan', 'nama_kegiatan', 'tanggal'],
+    order: [['tanggal', 'DESC']],
+  });
+}
 
 // ID dari URL harus bilangan bulat positif
 function parseId(value) {
@@ -52,8 +69,12 @@ function parsePrestasiInput(body, { strict }) {
   const tahunStr = s(body.tahun);
   const deskripsi = s(body.deskripsi);
 
+  // Kejuaraan dipilih dari daftar kegiatan: nama dan tahun tidak perlu diisi
+  const id_kegiatan = body.id_kegiatan ? parseId(body.id_kegiatan) : null;
+  if (body.id_kegiatan && !id_kegiatan) return { error: 'Nama kejuaraan tidak valid' };
+
   // 150 karakter = lebar kolom di database (model Prestasi)
-  if (!nama_kejuaraan || nama_kejuaraan.length > 150) return { error: 'Nama kejuaraan wajib diisi (maksimal 150 karakter)' };
+  if (!id_kegiatan && (!nama_kejuaraan || nama_kejuaraan.length > 150)) return { error: 'Nama kejuaraan wajib diisi (maksimal 150 karakter)' };
 
   if (strict ? !TINGKAT_VALID.includes(tingkat) : (!tingkat || tingkat.length > 50)) {
     return { error: 'Tingkat kompetisi tidak valid' };
@@ -65,11 +86,19 @@ function parsePrestasiInput(body, { strict }) {
 
   const tahun = /^\d{4}$/.test(tahunStr) ? parseInt(tahunStr, 10) : NaN;
   const tahunMax = new Date().getFullYear() + 1;
-  if (!(tahun >= 2000 && tahun <= tahunMax)) return { error: `Tahun harus antara 2000 dan ${tahunMax}` };
+  if (!id_kegiatan && !(tahun >= 2000 && tahun <= tahunMax)) return { error: `Tahun harus antara 2000 dan ${tahunMax}` };
 
   if (deskripsi.length > 2000) return { error: 'Deskripsi terlalu panjang (maksimal 2000 karakter)' };
 
-  return { data: { nama_kejuaraan, tingkat, tahun, juara, deskripsi } };
+  const asal = id_kegiatan ? { id_kegiatan, nama_kejuaraan: null, tahun: null } : { id_kegiatan: null, nama_kejuaraan, tahun };
+  return { data: { ...asal, tingkat, juara, deskripsi } };
+}
+
+// id_kegiatan harus benar-benar sebuah kejuaraan
+async function cekKejuaraan(id) {
+  if (!id) return null;
+  const ada = await Kegiatan.count({ where: { id_kegiatan: id, tipe: 'kejuaraan' } });
+  return ada ? null : 'Nama kejuaraan tidak ditemukan';
 }
 
 // ============================================
@@ -84,13 +113,11 @@ exports.getPrestasiPublic = async (req, res, next) => {
 
     const prestasi = await Prestasi.findAll({
       where,
-      include: [peraih(['id_user', 'nama', 'sabuk', 'angkatan', 'status'])],
-      order: [['tahun', 'DESC'], ['id_prestasi', 'DESC']],
+      include: [peraih(['id_anggota', 'nama', 'sabuk', 'angkatan', 'status']), kejuaraan],
     });
 
     const prestasiByYear = {};
-    prestasi.forEach((p) => {
-      const data = keView(p);
+    prestasi.map(keView).sort(terbaru).forEach((data) => {
       // Nama file sertifikat tidak dikirim ke halaman publik; cukup tahu ada atau tidak
       data.ada_sertifikat = !!data.sertifikat;
       delete data.sertifikat;
@@ -122,7 +149,8 @@ exports.lihatSertifikat = async (req, res, next) => {
     // Admin boleh melihat semua. Anggota: yang sudah disetujui, atau miliknya sendiri (termasuk yang masih pending).
     const admin = res.locals.viewerIsAdmin === true;
     const saya = req.session && req.session.isLoggedIn ? Number(req.session.anggotaId) : null;
-    const milikSendiri = !!saya && (Number(prestasi.id_user) === saya || Number(prestasi.submitted_by) === saya);
+    const profil = saya ? await anggotaSesi(saya) : null;
+    const milikSendiri = !!saya && ((!!profil && prestasi.id_anggota === profil.id_anggota) || Number(prestasi.submitted_by) === saya);
     if (!admin && prestasi.status !== 'approved' && !milikSendiri) return next(); // jangan bocorkan keberadaannya
 
     // Nama file dari database tetap divalidasi sebelum dipakai membentuk path
@@ -157,31 +185,28 @@ exports.getPrestasiAdmin = async (req, res, next) => {
   try {
     const [prestasi, pendingCount] = await Promise.all([
       Prestasi.findAll({
-        order: [['tahun', 'DESC'], ['id_prestasi', 'DESC']],
-        include: [peraih(['id_user', 'nama', 'nim'])],
+        include: [peraih(['id_anggota', 'nama', 'nim']), kejuaraan],
       }),
       Prestasi.count({ where: { status: 'pending' } }),
     ]);
-    res.render('admin/prestasi/index', { title: 'Kelola Prestasi', prestasi: prestasi.map(keView), pendingCount });
+    res.render('admin/prestasi/index', { title: 'Kelola Prestasi', prestasi: prestasi.map(keView).sort(terbaru), pendingCount });
   } catch (err) {
     console.error('Error getPrestasiAdmin:', err);
     next(err);
   }
 };
 
-const daftarAnggotaAktif = async () => {
-  const rows = await User.findAll({
-    where: { role: 'anggota', status: 'Aktif' },
-    attributes: ['id_user', 'nama', 'nim', 'jurusan', 'angkatan'],
-    order: [['nama', 'ASC']],
-  });
-  return rows.map((u) => ({ ...u.toJSON(), id_anggota: u.id_user }));
-};
+const daftarAnggotaAktif = () => Anggota.findAll({
+  where: { status: 'Aktif' },
+  include: [{ model: User, as: 'akun', where: { role: 'anggota' }, attributes: [] }],
+  attributes: ['id_anggota', 'nama', 'nim', 'jurusan', 'angkatan'],
+  order: [['nama', 'ASC']],
+});
 
 exports.showAddForm = async (req, res, next) => {
   try {
-    const anggotaList = await daftarAnggotaAktif();
-    res.render('admin/prestasi/tambah', { title: 'Tambah Prestasi', anggotaList });
+    const [anggotaList, kejuaraanList] = await Promise.all([daftarAnggotaAktif(), daftarKejuaraan()]);
+    res.render('admin/prestasi/tambah', { title: 'Tambah Prestasi', anggotaList, kejuaraanList });
   } catch (err) {
     console.error('Error showAddForm:', err);
     next(err);
@@ -193,7 +218,7 @@ async function resolveAnggota(rawId) {
   if (rawId === undefined || rawId === null || rawId === '') return { id: null };
   const id = parseId(rawId);
   if (!id) return { error: 'Anggota tidak valid' };
-  const anggota = await User.findOne({ where: { id_user: id, role: 'anggota' } });
+  const anggota = await Anggota.findByPk(id);
   if (!anggota) return { error: 'Anggota tidak ditemukan' };
   return { id };
 }
@@ -203,15 +228,15 @@ exports.addPrestasi = async (req, res) => {
   try {
     const { data, error } = parsePrestasiInput(req.body, { strict: false });
     const anggota = error ? null : await resolveAnggota(req.body.id_anggota);
-    // Saat tambah, peraih wajib dipilih (id_user tidak boleh kosong)
-    const pesan = error || (anggota && (anggota.error || (!anggota.id && 'Pilih anggota peraih prestasi')));
+    // Saat tambah, peraih wajib dipilih (id_anggota tidak boleh kosong)
+    const pesan = error || (anggota && (anggota.error || (!anggota.id && 'Pilih anggota peraih prestasi'))) || await cekKejuaraan(data.id_kegiatan);
     if (pesan) {
       await removeUploadedFiles(req);
       req.flash('error_msg', `❌ ${pesan}`);
       return res.redirect('/prestasi/admin/tambah');
     }
 
-    data.id_user = anggota.id;
+    data.id_anggota = anggota.id;
     data.status = 'approved'; // diinput langsung oleh admin
     const foto = berkas(req, 'foto');
     const sertifikat = berkas(req, 'sertifikat');
@@ -233,15 +258,16 @@ exports.addPrestasi = async (req, res) => {
 exports.showEditForm = async (req, res, next) => {
   try {
     const id = parseId(req.params.id);
-    const [prestasi, anggotaList] = await Promise.all([
-      id ? Prestasi.findByPk(id) : null,
+    const [prestasi, anggotaList, kejuaraanList] = await Promise.all([
+      id ? Prestasi.findByPk(id, { include: [kejuaraan] }) : null,
       daftarAnggotaAktif(),
+      daftarKejuaraan(),
     ]);
     if (!prestasi) {
       req.flash('error_msg', '❌ Prestasi tidak ditemukan');
       return res.redirect('/prestasi/admin');
     }
-    res.render('admin/prestasi/edit', { title: 'Edit Prestasi', prestasi: keView(prestasi), anggotaList });
+    res.render('admin/prestasi/edit', { title: 'Edit Prestasi', prestasi: keView(prestasi), anggotaList, kejuaraanList });
   } catch (err) {
     console.error('Error showEditForm:', err);
     next(err);
@@ -261,14 +287,14 @@ exports.updatePrestasi = async (req, res) => {
 
     const { data, error } = parsePrestasiInput(req.body, { strict: false });
     const anggota = error ? null : await resolveAnggota(req.body.id_anggota);
-    const pesan = error || (anggota && anggota.error);
+    const pesan = error || (anggota && anggota.error) || await cekKejuaraan(data.id_kegiatan);
     if (pesan) {
       await removeUploadedFiles(req);
       req.flash('error_msg', `❌ ${pesan}`);
       return res.redirect(`/prestasi/admin/edit/${id}`);
     }
 
-    if (anggota.id) data.id_user = anggota.id; // kosong = tidak mengubah pemilik
+    if (anggota.id) data.id_anggota = anggota.id; // kosong = tidak mengubah pemilik
 
     const fotoBaru = berkas(req, 'foto');
     const sertifikatBaru = berkas(req, 'sertifikat');
@@ -326,8 +352,13 @@ exports.deletePrestasi = async (req, res) => {
 // ============================================
 // MEMBER ROUTES
 // ============================================
-exports.showMemberSubmitForm = (req, res) => {
-  res.render('member/prestasi/submit', { title: 'Submit Prestasi' });
+exports.showMemberSubmitForm = async (req, res, next) => {
+  try {
+    res.render('member/prestasi/submit', { title: 'Submit Prestasi', kejuaraanList: await daftarKejuaraan() });
+  } catch (err) {
+    console.error('Error showMemberSubmitForm:', err);
+    next(err);
+  }
 };
 
 exports.submitPrestasiMember = async (req, res) => {
@@ -344,6 +375,11 @@ exports.submitPrestasiMember = async (req, res) => {
 
     const { data, error } = parsePrestasiInput(req.body, { strict: true });
     if (error) return gagal(error);
+    const salah = await cekKejuaraan(data.id_kegiatan);
+    if (salah) return gagal(salah);
+
+    const profil = await anggotaSesi(anggotaId);
+    if (!profil) return gagal('Data anggota tidak ditemukan');
 
     // Foto bukti wajib (di form sudah "required", di sini dipastikan di server). Sertifikat opsional.
     const foto = berkas(req, 'foto');
@@ -357,7 +393,7 @@ exports.submitPrestasiMember = async (req, res) => {
 
     // Pemilik prestasi SELALU diambil dari sesi login, bukan dari isi form
     // (supaya anggota tidak bisa mengirim prestasi atas nama orang lain).
-    data.id_user = anggotaId;
+    data.id_anggota = profil.id_anggota;
     data.submitted_by = anggotaId;
     data.status = 'pending';
     data.foto = foto.filename;
@@ -380,9 +416,10 @@ exports.getMySubmissions = async (req, res, next) => {
   try {
     const submissions = await Prestasi.findAll({
       where: { submitted_by: req.session.anggotaId }, // hanya milik anggota yang sedang login
+      include: [kejuaraan],
       order: [['id_prestasi', 'DESC']],
     });
-    res.render('member/prestasi/my-submissions', { title: 'Riwayat Submit Prestasi', submissions });
+    res.render('member/prestasi/my-submissions', { title: 'Riwayat Submit Prestasi', submissions: submissions.map(keView) });
   } catch (err) {
     console.error('getMySubmissions error:', err);
     next(err);
@@ -396,7 +433,7 @@ exports.getPendingPrestasi = async (req, res, next) => {
   try {
     const pending = await Prestasi.findAll({
       where: { status: 'pending' },
-      include: [peraih(['id_user', 'nama', 'nim'])],
+      include: [peraih(['id_anggota', 'nama', 'nim']), kejuaraan],
       order: [['id_prestasi', 'DESC']],
     });
     res.render('admin/prestasi/pending', { title: 'Prestasi Menunggu Persetujuan', pending: pending.map(keView) });
